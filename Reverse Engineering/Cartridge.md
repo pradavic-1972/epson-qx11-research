@@ -373,4 +373,6 @@ The Revision F files document the fixed-wiring redesign. The successful prototyp
 
 [![QX-11 motherboard ROM cartridge connector area](https://github.com/pradavic-1972/epson-qx11-research/blob/main/Reverse%20Engineering/qx11_cartridge_connector.png)](https://github.com/pradavic-1972/epson-qx11-research/blob/main/Reverse%20Engineering/qx11_cartridge_connector.png)
 
+[![QX-11 cartridge prototype inserted in connector](../photos/cartridge/20261125_164439.jpg)](../photos/cartridge/20261125_164439.jpg)
+
 [Additional motherboard photographs](../photos/motherboard/README.md).
