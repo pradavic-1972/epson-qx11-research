@@ -371,8 +371,6 @@ The Revision F files document the fixed-wiring redesign. The successful prototyp
 
 ### 15.9 Original hardware photographs
 
-[![QX-11 motherboard ROM cartridge connector area](../photos/motherboard/MB-RAM_CPU_ROM_Cartridge.jpg)](../photos/motherboard/MB-RAM_CPU_ROM_Cartridge.jpg)
-
-*Original Epson QX-11 motherboard photograph documenting the RAM, CPU, ROM and cartridge connector area. Select the image to view the full-resolution original.*
+[![QX-11 motherboard ROM cartridge connector area](https://github.com/pradavic-1972/epson-qx11-research/blob/main/Reverse%20Engineering/qx11_cartridge_connector.png)](https://github.com/pradavic-1972/epson-qx11-research/blob/main/Reverse%20Engineering/qx11_cartridge_connector.png)
 
 [Additional motherboard photographs](../photos/motherboard/README.md).
