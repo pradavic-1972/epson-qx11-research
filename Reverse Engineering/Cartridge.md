@@ -368,3 +368,11 @@ Revision F replaces the earlier configurable design with fixed 256 KiB wiring, e
 An earlier assembled 256 KiB cartridge has successfully booted ELKS on real QX-11 hardware, demonstrating that the interface can bootstrap an alternate operating system rather than merely expose a DOS ROM filesystem. ROM-resident driver and Japanese character extension experiments have also demonstrated practical uses for the available ROM space.
 
 The Revision F files document the fixed-wiring redesign. The successful prototype tests should not be taken as independent fabrication or electrical validation of every detail of Revision F. The unidentified connector signals and compatibility with other Epson models remain open research topics.
+
+### 15.9 Original hardware photographs
+
+[![QX-11 motherboard ROM cartridge connector area](../photos/motherboard/MB-RAM_CPU_ROM_Cartridge.jpg)](../photos/motherboard/MB-RAM_CPU_ROM_Cartridge.jpg)
+
+*Original Epson QX-11 motherboard photograph documenting the RAM, CPU, ROM and cartridge connector area. Select the image to view the full-resolution original.*
+
+[Additional motherboard photographs](../photos/motherboard/README.md).
