@@ -52,6 +52,14 @@ Each subfolder contains the original scan, translations, and historical context 
 
 ---
 
+### 🇻🇪 EPSON Venezuela — original QX-11 manuals
+
+- [Documentation collection and archive inventories](epson-venezuela/README.md)
+- Manual de Usuario, MS-DOS, and GW-BASIC (60 PNG scans in the three original RAR archives).
+- Individual image extraction and visual page verification are pending. The source archives remain unchanged.
+
+---
+
 ## 📜 Licensing & Fair Use
 
 These scans are archived for educational and historical preservation purposes under fair use.  
