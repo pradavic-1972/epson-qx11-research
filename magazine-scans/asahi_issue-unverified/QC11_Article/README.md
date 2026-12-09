@@ -45,6 +45,10 @@ The writer explicitly tested a **development machine** and did not know the fina
 
 The left edge of p. 43 is tightly cropped, affecting a few character edges. The translation follows text that remains readable; uncertain wording is marked. No missing page or omitted passage has been invented.
 
+## Dictionary-card cross-reference
+
+Page 43 explicitly describes a **dictionary card**, apparently carrying dictionaries and first- and second-level kanji fonts. The rear photograph in the [June ASCII report](../../ascii_jun1985/QC11_Article/README.md#dictionary-rom-board-photographic-evidence-and-working-hypothesis) labels a **辞書ROMボード (“dictionary ROM board”)**, providing complementary photographic evidence for the card-based implementation. The contributor proposes VNS-KN as the likely card identification and operation analogous to the QC-10 MultiFont card. These are recorded as working hypotheses: neither the model designation nor the operational comparison is established by the supplied scans.
+
 ## Rights
 
 Original article and photographs remain the property of their respective rights holders. Archival inclusion does not place the original magazine content under the repository's code or documentation license. Attribution or removal requests may be made through the [repository issues](https://github.com/pradavic-1972/epson-qx11-research/issues).
