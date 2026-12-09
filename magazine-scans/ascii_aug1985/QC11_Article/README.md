@@ -10,12 +10,14 @@ The article discusses:
 - ROM cartridge expansion and I/O options
 - Performance considerations, applications, and future support
 
+> **Related earlier report:** The newly supplied three-page ASCII EXPRESS scans are [June 1985, Vol. 9 No. 6, pp. 129–131](../../ascii_jun1985/QC11_Article/README.md), not this August follow-up. The existing translation here explicitly refers back to the June report. The two articles and their source notes are retained separately.
+
 ---
 
 ## 📄 Files Included
 
-- `QC11-ARTICLE_.pdf` – Original scanned Japanese article in PDF format
-- `qc11_article_translation.md` – English translation of the article (full text)
+- [`QC11-ARTICLE_AUG1985.pdf`](QC11-ARTICLE_AUG1985.pdf) – Original scanned Japanese article in PDF format
+- [`qc11_article_translation_literal.md`](qc11_article_translation_literal.md) – Existing English translation (contains legacy continuation placeholders; not retranslated in this addition)
 
 ---
 

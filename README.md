@@ -30,7 +30,7 @@ Preserving the Epson QX-11, Japanese QC-11, and Venezuelan Abacus.
 
 **Software & experiments** — [QX-11 Invaders](software/games/QX11%20Invaders/README.md), [QX-11 Chess](software/games/qx11-chess/README.MD), [MAME development](mame/README.md), and [Pico interface hardware](docs/QX11-Pico-Interface-Hardware.md).
 
-**History & preservation** — [Magazine scans](magazine-scans/README.md), [Japanese QC-11 article](magazine-scans/ascii_aug1985/QC11_Article/README.md), and [Abacus advertisement](magazine-scans/mundoAtari_1988/qx11_ad_translation.md).
+**History & preservation** — [Magazine scans](magazine-scans/README.md), [June 1985 ASCII QC-11 report](magazine-scans/ascii_jun1985/QC11_Article/README.md), [Asahi QC-11 article](magazine-scans/asahi_issue-unverified/QC11_Article/README.md), [August 1985 ASCII follow-up](magazine-scans/ascii_aug1985/QC11_Article/README.md), and [Abacus advertisement](magazine-scans/mundoAtari_1988/qx11_ad_translation.md).
 
 ## Connected research
 
