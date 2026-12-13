@@ -1,6 +1,6 @@
 # Epson QX-11 / QC-11 GAVDP — Reverse Engineering Notes
 
-> **Updated:** 2026-09-21  
+> **Updated:** 2026-12-13  
 > **Status:** based on repeatable real-hardware tests and QX-11 BIOS disassembly.
 >
 > When emulator behavior differs from the physical QX-11, **real hardware is the reference**.
@@ -16,17 +16,40 @@ The most important result of the current reverse engineering is that the CPU doe
 
 The organization is selected by **bit 7 of the memory-mapped register at physical address `8D068h`**.
 
-The display origin is controlled separately by `C462h` and `C663h`.
+The display origin is controlled separately by `C462h` and `C663h`. Hardware magnification is controlled by `C261h`; the December 2026 tests demonstrate a movable magnified viewport.
 
-The three registers currently understood best are:
+The four registers currently understood best are:
 
 | Physical address | Current interpretation |
 |---|---|
 | `8D068h` | CPU VRAM organization + monitor/output profile |
 | `8C462h` | horizontal display origin + Mode-7 200-line half selector |
 | `8C663h` | vertical display origin |
+| `8C261h` | independent horizontal/vertical hardware magnification |
 
 This document replaces earlier interpretations that described VRAM as permanently column-oriented, `C663` as a 25-row ring index, or `D068` as having a "bit 8 scroll mode".
+
+---
+
+## 1.1 Complete memory-mapped register map
+
+All addresses below are byte-write locations in segment `8000h` (physical address = `80000h + offset`). The BIOS copies an 11-byte mode record into RAM at `0000:0808–0812` and uses an address table to program these locations. RAM shadows are not hardware readback.
+
+| Offset | Physical | BIOS shadow | Function / evidence |
+|---|---|---|---|
+| `C060` | `8C060h` | `0808` | Base video-mode / page configuration. BIOS uses 11h, 31h, 35h; bit 5 correlates with 320/640-pixel mode families, bit 2 with 200/400-line mode families. Page-switch path writes 11h/B1h. Exact individual bit functions and interaction with C261 remain unresolved. |
+| `C261` | `8C261h` | `0809` | Hardware magnification. Bits 3:2 select 1/2/4/8× horizontal; bits 1:0 give observed 1/2/2/4× vertical in Mode 7. Upper nibble unknown. Confirmed on real hardware, December 2026. |
+| `C462` | `8C462h` | `080A` | Horizontal source byte-column origin (bits 6:0); Mode-7 200-line half selection (bit 7). Confirmed, including during 2× zoom. |
+| `C663` | `8C663h` | `080B` | Vertical source scanline origin within selected half. Confirmed, including central magnified viewport. |
+| `C864` | `8C864h` | `080F` | Color/palette configuration candidate; BIOS writes 10h or 50h in the base mode table. Exact mapping unverified. |
+| `CA65` | `8CA65h` | `0810` | Color/palette configuration candidate; BIOS writes 54h or 73h. Exact mapping unverified. |
+| `CC66` | `8CC66h` | `0811` | Color/palette configuration candidate; BIOS writes 32h or 50h. Exact mapping unverified. |
+| `CE67` | `8CE67h` | `0812` | Color/palette configuration candidate; BIOS writes 76h or 73h. Exact mapping unverified. |
+| `D068` | `8D068h` | `080C` | CPU VRAM layout (bit 7); monitor profile (bits 2:0); bits 6:3 unknown. |
+| `D269` | `8D269h` | `080D` | Display blanking (bit 7: 1 = blank); lower bits used in BIOS attribute-related paths, exact decode unresolved. |
+| `D46A` | `8D46Ah` | `080E` | Unknown control; initialized to 77h in all eight base mode records. No isolated hardware decode. |
+
+The four candidate palette bytes must not be mistaken for a proven programmable RGB lookup table. Their mode-dependent values are BIOS evidence only; the individual fields require isolated tests. Native eight-color output and plane organization are described in [RGB Color Graphics](QX11_RGB_Color_Graphics.md).
 
 ---
 
@@ -579,23 +602,113 @@ The previous description of `D269` as a fully decoded PC-like attribute latch sh
 
 ---
 
-## 13. Other GAVDP Control Locations
+## 13. C261 — Hardware Magnification and Movable Viewport
 
-The following addresses are known to be actively programmed by the BIOS but remain incompletely decoded:
+**Confirmed on an export QX-11, 2026-12-13.** The June 1985 ASCII prototype report describes independent horizontal/vertical enlargement of any part of the screen; see the [archived translation](../magazine-scans/ascii_jun1985/QC11_Article/translation.en.md). The following real-hardware results establish a full-display magnified viewport in Mode 7, rather than a software font-size change.
 
-```text
-C060
-C261
-C864
-CA65
-CC66
-CE67
-D46A
+### 13.1 Bit fields
+
+| Bits | Encoding | Observed effect in Mode 7 |
+|---|---|---|
+| 3:2 | 00, 01, 10, 11 | Horizontal magnification 1×, 2×, 4×, 8× |
+| 1:0 | 00, 01, 10, 11 | Vertical magnification 1×, 2×, 2×, 4× |
+| 7:4 | — | Unknown; preserve unless explicitly testing |
+
+Behavioral model for the low nibble:
+
+```c
+unsigned hx = 1u << ((c261 >> 2) & 3);
+unsigned vy = 1u << ((c261 & 1) + ((c261 >> 1) & 1));
 ```
 
-`C060` is especially interesting because BIOS page-switching code writes different values to it while also programming display-origin registers.
+This expresses the observed factors, not the internal gate-level implementation. In particular, vertical settings 01h and 02h both appear to double height in text tests; scanline repetition, field behavior and pixel-level equivalence have not yet been compared. Combined settings other than 05h have not been systematically verified.
 
-Do not assign exact meanings to these registers until isolated real-hardware tests or stronger BIOS evidence establish them.
+### 13.2 All low-nibble settings
+
+Effective visible source resolution, assuming the standard Mode-7 640×400 raster and independent fields. Predicted combinations are not hardware confirmations.
+
+| C261 | H | V | Source area (pixels) | Evidence |
+|---|---:|---:|---|---|
+| 00h | 1× | 1× | 640×400 | Hardware |
+| 01h | 1× | 2× | 640×200 | Hardware |
+| 02h | 1× | 2× | 640×200 | Hardware, approximate text observation |
+| 03h | 1× | 4× | 640×100 | Hardware, approximate text observation |
+| 04h | 2× | 1× | 320×400 | Hardware |
+| 05h | 2× | 2× | 320×200 | Hardware |
+| 06h | 2× | 2× | 320×200 | Predicted |
+| 07h | 2× | 4× | 320×100 | Predicted |
+| 08h | 4× | 1× | 160×400 | Hardware, approximate text observation |
+| 09h | 4× | 2× | 160×200 | Predicted |
+| 0Ah | 4× | 2× | 160×200 | Predicted |
+| 0Bh | 4× | 4× | 160×100 | Predicted |
+| 0Ch | 8× | 1× | 80×400 | Hardware (10 columns × 25 lines) |
+| 0Dh | 8× | 2× | 80×200 | Predicted |
+| 0Eh | 8× | 2× | 80×200 | Predicted |
+| 0Fh | 8× | 4× | 80×100 | Predicted |
+
+### 13.3 QXZOOM.COM real-hardware test
+
+The diagnostic draws a static 640×400 monochrome image with four distinct letters A/B/C/D, one in each quadrant, with a central cross. It writes the image once using column-centric Mode-7 VRAM, protects against the BIOS cursor with 0000:089C bit 0, and then changes only the three display registers as SPACE advances. No text output or framebuffer redraw occurs between steps.
+
+| Step | C261 | C462 | C663 | Observed display |
+|---:|---|---|---|---|
+| 1 | 00 | 00 | 00 | A, B, C, D |
+| 2 | 04 | 00 | 00 | A and C |
+| 3 | 04 | 28 | 00 | B and D |
+| 4 | 01 | 00 | 00 | A and B filling display |
+| 5 | 01 | 80 | 00 | C and D filling display |
+| 6 | 05 | 00 | 00 | A filling display |
+| 7 | 05 | 28 | 00 | B filling display |
+| 8 | 05 | 80 | 00 | C filling display |
+| 9 | 05 | A8 | 00 | D filling display |
+| 10 | 05 | 14 | 64 | Central cross and approximately one quarter of each letter |
+
+All values in this table are hexadecimal. Observations were reported by the physical-machine operator; the sequence was checked against QXZOOM.S. No oscilloscope measurements or pixel-exact captures were made.
+
+This establishes that display-origin selection and magnification compose: the origin is selected in source framebuffer coordinates and the selected region is enlarged to fill the display. The central case demonstrates selection beyond fixed quadrants.
+
+### 13.4 Programming the viewport
+
+For Mode 7, the following model is consistent with the tests:
+
+```text
+source_x = (C462 & 7Fh) * 8
+source_y = C663 + (200 if C462 bit 7 is set, else 0)
+source_width  = 640 / horizontal_zoom
+source_height = 400 / vertical_zoom
+```
+
+For non-wrapping viewports use byte-aligned X and a valid source Y within 0..399. The baseline origin registers support circular scrolling; precise wrap behavior and single-step granularity with every zoom factor remain to be tested.
+
+Example: a 320×200 viewport starting at (160,100), expanded to the full screen:
+
+```asm
+mov ax,8000h
+mov es,ax
+mov byte ptr es:[0C261h],05h
+mov byte ptr es:[0C462h],14h
+mov byte ptr es:[0C663h],64h
+```
+
+Save and restore the application's known register state and BIOS shadows as appropriate; do not assume that hardware registers are readable. Avoid BIOS screen output during the diagnostic, preserve the monitor profile and protect against cursor interference. The example assumes Mode 7, zero upper C261 bits, and application ownership of the display.
+
+A 2×2 viewport requires only 8,000 bytes of visible 1-bpp pixel data versus 32,000 for the full Mode-7 image. This is not a reduction in allocated VRAM or an automatic CPU speedup; software must restrict rendering to the smaller source area and retain the normal address strides.
+
+The experiments establish movable full-display enlargement, not an inset magnifying window with unchanged surrounding pixels. Color-mode behavior, upper C261 bits, and combinations marked predicted remain open.
+
+### 13.5 BIOS mode records and remaining control locations
+
+The BIOS disassembly's mode setup calls the 11-register write loop (sub_F18B5). Raw ROM inspection also locates the ordered address table and following mode records. The base records below precede monitor-dependent adjustments (notably D068 and C261 bit 0 in some non-Mode-7 configurations, and alternative color bytes).
+
+| Mode | C060 | C261 | C462 | C663 | D068 | D269 | D46A | C864 | CA65 | CC66 | CE67 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0, 1 | 11 | 04 | 00 | 00 | 00 | 07 | 77 | 10 | 54 | 32 | 76 |
+| 2, 3 | 31 | 00 | 00 | 00 | 00 | 07 | 77 | 10 | 54 | 32 | 76 |
+| 4, 5 | 11 | 04 | 00 | 00 | 00 | 07 | 77 | 50 | 73 | 50 | 73 |
+| 6 | 31 | 00 | 00 | 00 | 00 | 07 | 77 | 10 | 54 | 32 | 76 |
+| 7 | 35 | 00 | 00 | 00 | 00 | 07 | 77 | 10 | 54 | 32 | 76 |
+
+All values are hexadecimal. Source: [M25141CA BIOS disassembly](../roms/MBM27256%40DIP28_EPSON_ABACUS_M25141CA.BIN.asm) and corresponding ROM image. The raw D068 zero is a table placeholder, not the runtime monitor profile. The C060 correlations are not a complete independent bit decode; C060 and C261 are programmed together by normal BIOS mode initialization.
 
 ---
 
@@ -638,6 +751,10 @@ C462[6:0] = horizontal byte-column origin
 C462[7]   = Mode-7 200-line half selector
 C663      = vertical scanline origin within selected half
 ```
+
+### 14.2.1 Magnification
+
+Implement C261 as display-fetch magnification independent of CPU layout and source-origin selection. Do not simply resize the logical framebuffer when a zoom bit changes. For the tested Mode-7 settings the output samples a smaller source region beginning at C462/C663; the same VRAM contents remain accessible. Reproduce all ten QXZOOM steps above, then validate higher combined factors, wrapping and the distinct vertical bits before claiming full accuracy. This is a reference specification, not a claim that the current MAME driver already implements it.
 
 ### 14.3 Remove the obsolete D068 "bit 8 scroll mode" model
 
@@ -716,6 +833,8 @@ This permits primitives to choose the most efficient organization:
 - Mode-6 `9008h` works as the row-oriented combined write aperture in the diagnostic.
 - BIOS video-busy protection prevents software-cursor interference during row-oriented access.
 - `D269.7` disables/blanks the display.
+- `C261` selects independent magnification; observed horizontal factors 1/2/4/8× and vertical factors 1/2/2/4×.
+- All ten QXZOOM viewport steps succeeded on a physical QX-11.
 
 ### Confirmed by BIOS analysis and consistent with hardware observations
 
@@ -733,7 +852,8 @@ This permits primitives to choose the most efficient organization:
 - exact mapping of `03h`, `05h`, and `07h` to the three color monitor configurations
 - function, if any, of `D068` bits 6..3
 - lower-bit semantics of `D269`
-- exact functions of `C060`, `C261`, `C864`, `CA65`, `CC66`, `CE67`, and `D46A`
+- full bit decode of `C060`, candidate palette registers `C864`, `CA65`, `CC66`, `CE67`, and `D46A`
+- C261 upper nibble, exact vertical-bit distinction, untested combined magnifications, color-mode behavior and zoomed wrap/granularity
 - read semantics of the combined/broadcast apertures
 - any additional undocumented GAVDP modes or aliases
 
@@ -764,5 +884,7 @@ C462[6:0] -> horizontal byte-column origin
 C462[7]   -> Mode-7 200-line half selector
 C663      -> vertical scanline origin within that half
 ```
+
+C261 controls the magnification of the selected source region, independently of the CPU VRAM layout. In the verified 2×2 case, C462/C663 can select any of the four quarters or the central region without moving VRAM contents.
 
 This model is supported by repeatable real-QX-11 tests and BIOS analysis and should be used as the reference behavior for future QX-11 software and emulator work.
