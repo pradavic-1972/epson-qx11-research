@@ -14,6 +14,8 @@ The three registers covered here are:
 
 Physical addresses are therefore `8D068h`, `8C462h`, and `8C663h`.
 
+**December 2026 update:** C261 hardware magnification has been confirmed in Mode 7, including its interaction with both display-origin registers. See the [canonical GAVDP register map and QXZOOM experiment](GAVDP.md#13-c261--hardware-magnification-and-movable-viewport). This document retains the detailed CPU-layout and origin findings.
+
 ---
 
 # 1. D068 — CPU VRAM Organization
@@ -563,7 +565,7 @@ The current best model of these GAVDP registers is:
              half select       within half
 ```
 
-The CPU memory organization and display origin are separate hardware mechanisms.
+The CPU memory organization and display origin are separate hardware mechanisms. C261 supplies a third, display-fetch magnification control. The December 2026 QXZOOM tests confirmed that changing C462/C663 selects a new source region even while C261 magnifies the display; all four quarters and the centered 320×200 region were successfully displayed at 2×2 magnification.
 
 That separation explains a number of previously confusing QX-11 behaviors and is now supported by both BIOS analysis and repeatable real-hardware experiments.
 
