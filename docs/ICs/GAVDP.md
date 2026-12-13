@@ -1,54 +1,32 @@
-# GAVDP – Epson QX-11 Gate Array Video Display Processor  
-**Technical Reference & Reverse-Engineering Notes**
+# GAVDP — Epson QX-11 Gate Array Video Display Processor
 
-The **GAVDP** (Gate Array Video Display Processor) is the custom Epson chip responsible for all video output on the **Epson QX-11**.  
-It is *not* IBM CGA/MDA compatible — it uses its own timing, VRAM format, attribute rules, and control registers.
+**Technical reference index — updated 2026-12-13**
 
-This document provides a complete description of everything currently known about the GAVDP, how the BIOS programs it, which memory locations it uses, how VRAM is organized, and what remains to be reverse-engineered.
+The GAVDP is Epson's native video gate array, distinct from the optional IBM-compatible ICRT card. The canonical, hardware-tested register reference is [GAVDP reverse-engineering notes](../../Reverse%20Engineering/GAVDP.md). This page replaces the obsolete fixed-column-only description.
 
----
+## Current findings
 
-# 1. Key Features of the GAVDP
+- Native Mode 7: 640×400 monochrome; native color graphics: 640×200, eight digital RGB colors (see [RGB Color Graphics](../../Reverse%20Engineering/QX11_RGB_Color_Graphics.md)).
+- 48 KB physical VRAM; CPU-visible aliases and strides depend on the selected mode and D068 bit 7 (row-centric or column-centric).
+- Eleven memory-mapped byte control locations, plus BIOS RAM shadows; these are not eleven physical registers in conventional RAM.
+- Hardware display origin and magnification operate independently of CPU VRAM addressing.
+- Real QX-11 testing on December 13, 2026 confirmed C261 horizontal zoom up to 8× and vertical zoom up to 4× in Mode 7, and movable 2×2 full-display viewports.
 
-- Supports two major display modes:
-  - **Mode 7 – 640×400 monochrome**
-  - **Color Mode – 640×200, 8 colors**
-- VRAM is **column-oriented**, not row-oriented (unique to QX-series)
-- Physical VRAM: **48 KB**, but **logical window is larger**
-- Uses an **11-register control block** stored in system RAM  
-- Responds to DIP switches for:
-  - RGB vs Monochrome monitor  
-  - 40 vs 80 columns  
-- Rendering resolution dynamically adjusts based on memory-stored max X/Y
-- GAVDP handles color attributes, inverse, blink, underline, etc.
+## Register reference
 
----
+Offsets are relative to segment 8000h.
 
-# 2. Video Modes
+| Register | Function / current evidence |
+|---|---|
+| C060 | Base mode/page configuration; partial BIOS decode |
+| C261 | Hardware magnification: bits 3:2 = 1/2/4/8× horizontal; bits 1:0 = observed 1/2/2/4× vertical; high nibble unknown |
+| C462 | Horizontal byte-column origin (bits 6:0); Mode-7 half selection (bit 7) |
+| C663 | Vertical line origin within selected half |
+| C864, CA65, CC66, CE67 | Candidate palette/color configuration; precise decode unverified |
+| D068 | CPU row/column organization (bit 7), monitor profile (bits 2:0), unknown bits 6:3 |
+| D269 | Display blanking (bit 7); lower bits incompletely decoded |
+| D46A | Unknown control, BIOS base value 77h |
 
-## 2.1 Mode 7 – 640×400 Monochrome
-Epson high-resolution mode used by the BIOS and built-in utilities.
+For the full register map, BIOS mode records, all ten QXZOOM hardware observations, programming examples and evidence limits, see the [canonical GAVDP article](../../Reverse%20Engineering/GAVDP.md). For detailed CPU address formulas and display-origin behavior see [VRAM organization and display-origin registers](../../Reverse%20Engineering/QX11_GAVDP_D068_C462_C663_REVERSE_ENGINEERING.md).
 
-- 640 pixels × 400 lines  
-- 1-bit per pixel  
-- 48 KB VRAM accessed in a non-linear pattern  
-- Primary mode for text and graphics on the QX-11
-
-## 2.2 640×200 Color Mode (8 Colors)
-Enabled when DIP switches 7–8 specify **RGB** monitor.
-
-- 640×200 resolution  
-- Color comes from an attribute byte (3-bit foreground color)  
-- Background color support depends on mode  
-- Blink, inverse, underline supported
-
----
-
-# 3. Column-Centric VRAM Architecture  
-(*The most important hardware-accurate detail*)
-
-The QX-11 stores VRAM by **columns**, not rows — a design inherited from the QX-10 and other Epson word processors.
-
-### Layout  
-Each column = **512 bytes (0x200)**:
-
+The [June 1985 ASCII QC-11 prototype report](../../magazine-scans/ascii_jun1985/QC11_Article/translation.en.md) describes independent magnification of any part of the screen. Our export QX-11 experiments substantiate a movable magnified viewport; selective inset magnification and color-mode zoom remain unverified.
