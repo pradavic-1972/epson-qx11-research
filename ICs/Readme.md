@@ -2,6 +2,8 @@
 
 This page lists all the integrated circuits (ICs) identified on the Epson QX-11 motherboard, based on direct inspection and documentation.
 
+See [the five gate arrays and Fujitsu's marking chart](../Reverse%20Engineering/gate-arrays.md#the-fujitsu-discovery) for board photos, evidence and confirmed cross-references from other Epson machines.
+
 | Column Legend |
 |---------------|
 | **Part Number** – IC marking on the chip  
@@ -14,12 +16,12 @@ This page lists all the integrated circuits (ICs) identified on the Epson QX-11 
 
 | Part Number                        | Description                                           |   Datasheet | QX-11 (Venus Board)   | QX-16 (APX Board)   | Equity I (Mars Board)   |
 |:-----------------------------------|:------------------------------------------------------|------------:|:----------------------|:--------------------|:------------------------|
-| GAVEMR (E01038EA)                  | Epson VEMR Gatearray                                  |         nan | YES                   | NO                  | nan                     |
+| [GAVEMR](../Reverse%20Engineering/gate-arrays.md#gavemr) (E01038EA) | DRAM timing, ROM selection and clock input |         nan | YES                   | NO                  | nan                     |
 | HM50256                            | RAM                                                   |         nan | YES                   | YES                 | NO                      |
-| GAFDDC (E01037EA)                  | Epson Floopy Controller Gate Array                    |         nan | YES                   | YES                 | YES                     |
+| [GAFDDC](../Reverse%20Engineering/gate-arrays.md#gafddc) (E01037EA) | Floppy drive interface to the µPD765A |         nan | YES                   | YES                 | YES                     |
 | HA16642MF                          | Hitachi Read and Write Circuit for FDD                |         nan | YES                   | NO                  | YES                     |
-| GAVNIT (E01045EA)                  | Epson GAVNIT Gate Array (Memory Interrupt Handler ? ) |         nan | YES                   | ?                   | NO                      |
-| GAVNIO (E01039EA)                  | Epson GAVNIO Gate array (I/O controller ? )           |         nan | YES                   | NO                  | NO                      |
+| [GAVNIT](../Reverse%20Engineering/gate-arrays.md#gavnit) (E01045EA) | Interrupts, system timer and serial clocks |         nan | YES                   | ?                   | NO                      |
+| [GAVNIO](../Reverse%20Engineering/gate-arrays.md#gavnio) (E01039EA) | Keyboard and shared peripheral I/O |         nan | YES                   | NO                  | NO                      |
 | M27256 (EPSON M25140CA & M25141CA) | 32Kb EEPROM (64KB total ROM)                          |         nan | YES                   | YES                 | NO                      |
 | 74HC373                            | Octal Transparent D-Type Latches                      |         nan | YES                   | YES                 | YES                     |
 | SN76489                            | Programmable Sound Generator                          |         nan | YES                   | NO                  | NO                      |
@@ -42,7 +44,7 @@ This page lists all the integrated circuits (ICs) identified on the Epson QX-11 
 | KCC 16.000                         | Crystal                                               |         nan | YES                   | nan                 | nan                     |
 | KCC 14.31818                       | Crystal                                               |         nan | YES                   | ?                   | ?                       |
 | 74LS188N                           | Line transmitter 300kbp RS-232                        |         nan | YES                   | ?                   | ?                       |
-| GAVDP (E02032EA)                   | Gate Array Video Display Processor ?                  |         nan | YES                   | NO                  | NO                      |
+| [GAVDP](../Reverse%20Engineering/gate-arrays.md#gavdp) (E02032EA) | VRAM layout, raster output, scrolling and zoom |         nan | YES                   | NO                  | NO                      |
 | HM48416                            | 4-bit Dynamic RAM (48KB VRAM)                         |         nan | YES                   | ?                   | ?                       |
 
 ---

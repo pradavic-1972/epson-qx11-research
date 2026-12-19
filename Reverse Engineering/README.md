@@ -35,6 +35,10 @@ Unlike a standard IBM PC design, the QX-11 integrates many hardware functions in
 
 # Reverse Engineering Articles
 
+## [QX-11 gate arrays](gate-arrays.md)
+
+Start with the five VENUS motherboard chips, their markings and the [Fujitsu drawings for Epson](gate-arrays.md#the-fujitsu-discovery). The [clock and interrupt path](gate-arrays.md#clock-and-interrupt-path) connects board measurements to the BIOS timer handler.
+
 ## Memory and DRAM Controller
 
 ### [GAVEMR.md](GAVEMR.md)

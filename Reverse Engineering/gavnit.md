@@ -5,10 +5,13 @@
 The Epson QX-11 does **not** use the standard IBM PC interrupt architecture based on the Intel **8259 PIC** and **8253/8254 PIT**.  
 Instead, interrupt routing, masking, and prioritization are handled by a custom Epson gate array referred to here as **GAVNIT**.
 
-GAVNIT fulfills **two major roles**:
+The [board photograph](../photos/motherboard/MB_ROM_Gate-Arrays_RTC.jpg) identifies GAVNIT as **E01045EA**. Three functions stand out.
 
-1. **Programmable Interrupt Controller (PIC)** – routing hardware interrupt sources to CPU interrupt vectors.
-2. **System interrupt arbiter and mask controller** – managing interrupt priority, masking, and critical sections.
+1. Interrupt routing, priority and masking for the 8088.
+2. A timer with a BIOS-programmed deadline at ports `00h/01h`, delivering `INT 71h` at roughly 400 Hz under the stock BIOS.
+3. Two baud-dependent clock outputs measured at 307.2 and 614.4 kHz for 19,200 and 38,400 baud respectively.
+
+The [clock measurements and BIOS countdowns](gate-arrays.md#clock-and-interrupt-path) explain how the ROM derives the 100 Hz cursor service and roughly 18.18 Hz `INT 1Ch` callback. Fujitsu's documented PX-4 GAPNIT (`MB62H112`) provides a [functional comparison](gate-arrays.md#the-fujitsu-discovery). The QX-11 chip's Fujitsu model remains unknown.
 
 The QX-11 BIOS is explicitly written for this architecture and relies on **dynamic interrupt masking** rather than explicit End-Of-Interrupt (EOI) commands.
 

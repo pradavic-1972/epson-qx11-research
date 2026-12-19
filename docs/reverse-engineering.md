@@ -26,14 +26,14 @@ layout: default
         <a href="https://github.com/pradavic-1972/epson-qx11-research/blob/main/Reverse%20Engineering/GAVEMR.md">Open GAVEMR.md</a>
       </div>
       <div class="qx-card">
-        <h3>Gate arrays overview</h3>
-        <p>High-level map of Epson custom ICs used by the QX-11 and their suspected roles.</p>
-        <a href="https://github.com/pradavic-1972/epson-qx11-research/blob/main/Reverse%20Engineering/gate-arrays.md">Open gate-arrays.md</a>
+        <h3>The five QX-11 gate arrays</h3>
+        <p>Board markings and functions, Fujitsu’s PX-4 logic drawings, QX-16 comparisons and open pin checks.</p>
+        <a href="https://github.com/pradavic-1972/epson-qx11-research/blob/main/Reverse%20Engineering/gate-arrays.md">View the gate-array guide</a>
       </div>
       <div class="qx-card">
         <h3>GAVNIO and GAVNIT</h3>
-        <p>Notes around I/O, interrupt routing, and related proprietary Epson glue logic.</p>
-        <a href="https://github.com/pradavic-1972/epson-qx11-research/tree/main/Reverse%20Engineering">Browse reverse-engineering folder</a>
+        <p>Follow the serial clocks and the 400 Hz timer through the BIOS cursor and timekeeping routines.</p>
+        <a href="https://github.com/pradavic-1972/epson-qx11-research/blob/main/Reverse%20Engineering/gate-arrays.md#clock-and-interrupt-path">See the clock and interrupt path</a>
       </div>
     </div>
   </section>

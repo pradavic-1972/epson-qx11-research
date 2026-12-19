@@ -13,6 +13,6 @@ A reading map connecting the QX-11 and QX-16 archives. Links identify related do
 
 ## Source status
 
-This is a navigation layer over working research. It does not reconcile conflicting technical claims or mark hypotheses as confirmed. In particular, the QX-11 gate-array overview and MAME summary use GAVNMR terminology while the dedicated memory article is named GAVEMR; consult the underlying evidence before treating the names as equivalent.
+This is a navigation layer over working research. It does not reconcile conflicting technical claims or mark hypotheses as confirmed. The [QX-11 motherboard markings](https://github.com/pradavic-1972/epson-qx11-research/blob/main/Reverse%20Engineering/gate-arrays.md#gavemr) read **GAVEMR**. The MAME summary uses the older spelling GAVNMR. The [Fujitsu cross-reference](https://github.com/pradavic-1972/epson-qx11-research/blob/main/Reverse%20Engineering/gate-arrays.md#the-fujitsu-discovery) distinguishes documented PX-4 and QX-16 parts from QX-11 comparisons.
 
 [QX-11 archive](https://github.com/pradavic-1972/epson-qx11-research) · [QX-16 archive](https://github.com/pradavic-1972/epson-qx16-research)

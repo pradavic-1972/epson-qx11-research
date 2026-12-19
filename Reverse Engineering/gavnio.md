@@ -1,7 +1,9 @@
 # Epson QX-11 (Abacus) GAVNIO Gate Array — Ports 0x0C / 0x0D / 0x0E / 0x0F
 
 This document describes the **GAVNIO** I/O gate array used in the Epson QX‑11 (also known as the Abacus).
-GAVNIO multiplexes several unrelated subsystems behind a small number of I/O ports, including:
+The [motherboard markings](../photos/motherboard/MB_ROM_Gate-Arrays_RTC.jpg) identify **GAVNIO as E01039EA**. The [Fujitsu PX-4 drawings](gate-arrays.md#the-fujitsu-discovery) describe the related I/O role of GAPNIO. Whether the QX-11 integrates the same serial circuits remains open.
+
+The following subsystems share a small number of CPU-visible ports. The division of the floppy logic between GAVNIO and [GAFDDC](gate-arrays.md#gafddc) still requires pin tracing.
 
 - Keyboard interface (command / status handshake)
 - Floppy drive selection, status reporting, and TC‑done signaling
@@ -40,7 +42,7 @@ is on the newly clarified multiplexing on ports **0x0E** and **0x0F**.
 
 ## Port 0x0F — Control Latch (Write Only)
 
-Port **0x0F** is a write‑only control latch inside GAVNIO.  
+The BIOS uses **0x0F** as a control latch. Its physical location remains unverified.
 Different bits and values are interpreted by different downstream subsystems.
 
 ### Floppy‑Related Control Writes

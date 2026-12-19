@@ -16,7 +16,7 @@ Based on hardware tracing, reverse engineering, oscilloscope analysis, and real 
 * Wait-state generation
 * Memory configuration
 
-The GAVEMR is likely functionally related to the **GAPNMD** gate array used in the Epson PX-4 portable computer.
+The [board photograph](../photos/motherboard/MB_GAVEMR-RAM50256.jpg) shows **GAVEMR** on both the chip and the PCB. Earlier notes call this device GAVNMR. The PX-4 comparison below concerns memory functions. Its LCD controller has different duties from the separate GAVDP on the QX-11.
 
 ---
 
@@ -24,8 +24,10 @@ The GAVEMR is likely functionally related to the **GAPNMD** gate array used in t
 
 | System        | Gate Array      | Part Number |
 | ------------- | --------------- | ----------- |
-| QX-11 / QC-11 | GAVEMR / GAVNMR | E01038EA    |
-| PX-4          | GAPNMD          | E01035EA    |
+| QX-11 VENUS   | GAVEMR          | E01038EA    |
+| PX-4 PINE     | GAPNDL          | E01034EA    |
+
+[Fujitsu's marking drawing](gate-arrays.md#the-fujitsu-discovery) identifies the PX-4 DRAM/LCD controller as **GAPNDL, MB62H113**. The previously listed E01035EA belongs to the PX-4 I/O controller, GAPNIO (MB62H114). A Fujitsu number for GAVEMR remains unverified.
 
 ---
 
@@ -48,13 +50,9 @@ The GAVEMR directly monitors the 8088 CPU address bus.
 | A17/S4      | 69         |
 | A18/S5      | 70         |
 | A19/S6      | 71         |
-| ALE         | 57         |
+| ALE (disputed) | [57](#clock-input) |
 
-This confirms the GAVEMR participates directly in:
-
-* memory decoding
-* memory timing
-* system memory arbitration
+These connections supply address information for memory decoding. The exact arbitration and wait-state logic remain under investigation.
 
 ---
 
@@ -64,7 +62,7 @@ The GAVEMR is also connected directly to the CPU data bus.
 
 | GAVEMR Pin | Function |
 | ---------- | -------- |
-| 4–11       | D0–D7    |
+| 4–11       | AD0–AD7 (multiplexed address/data) |
 
 ---
 
@@ -86,23 +84,15 @@ Additional traced connections:
 | 22         | DRAM address  |
 | 23         | DRAM address  |
 
-This confirms the GAVEMR performs multiplexed DRAM addressing internally.
+The traces establish that GAVEMR drives DRAM address and timing lines. The internal row/column multiplexer and refresh sequence remain to be reconstructed.
 
 ---
 
 # Clock Input
 
-The system crystal oscillator feeds directly into the GAVEMR.
+The 14.7456 MHz crystal oscillator uses a TC40H004 inverter. A scope reading of approximately 14.75 MHz at GAVEMR pin 35 agrees with that frequency. A second signal near 4.92 MHz reaches the GAVNIT area, consistent with division by three.
 
-```text id="y7swyo"
-14.7456 MHz Crystal
-        ↓
-TC40H004 Oscillator/Inverter
-        ↓
-GAVEMR Pin 35
-```
-
-The GAVEMR likely derives all DRAM timing and refresh timing from this master clock source.
+**Pin 57 needs a second trace.** The address table recorded ALE here. The scope notes instead associate pin 57 with a 4.92 MHz signal feeding pin 2 of a 74HC08, with pin 1 tied high and the signal passed through pin 3. Verify continuity and compare the waveform with 8088 ALE during idle time before assigning this output. The [clock and interrupt path](gate-arrays.md#clock-and-interrupt-path) separates those observations from the proposed internal dividers.
 
 ---
 
