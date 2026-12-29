@@ -124,8 +124,8 @@ The [QX-16 GAFDDC pin description][qx16b] (Table 2-33, pp. 2-61–2-62) gives us
 | `8D068h` | Bit 7 selects column-major (0) or row-major (1) CPU access. Bits 2–0 select the monitor profile. |
 | `8C462h` | Bits 6–0 select the horizontal byte column. In Mode 7, bit 7 selects the 200-line half. |
 | `8C663h` | Vertical origin in scanlines within the selected half. |
-| `8C261h` | Independent horizontal and vertical magnification. |
-| `8D269h` | Bit 7 blanks the display. The lower bits remain partially decoded. |
+| `8C261h` | Independent horizontal and vertical magnification, in Mode 7 and in color Mode 2. |
+| `8D269h` | Bits 2–0 and 6–4 set the colors of a combined three-plane write. Bit 7 blanks the display. |
 
 In 640 × 400 monochrome Mode 7 with column-major access, each eight-pixel column starts `0200h` bytes after the previous one. Within a column, rows 0–199 start at offset `0000h` and rows 200–399 at `0100h`. See the [full 11-register map, addressing formulas and zoom tests](GAVDP.md) for the other layouts and modes.
 

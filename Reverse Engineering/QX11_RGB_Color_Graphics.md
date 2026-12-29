@@ -17,6 +17,8 @@ In its color graphics modes, the QX-11 uses **three independent one-bit bitmap p
 | Red | `8008h` plane/bank | Red |
 | Green | `9000h` plane/bank | Green |
 
+These are the segments of the **row** layout (`D068.7 = 1`). In the column layout (`D068.7 = 0`) blue is `8000h`, green is `8010h` and red is `9000h`. See [GAVDP, section 6.0](GAVDP.md#60-one-format-for-every-mode).
+
 Each plane stores one binary decision for every displayed pixel:
 
 - `0` = that primary color is absent
@@ -27,6 +29,8 @@ The display hardware reads corresponding bits from the red, green, and blue plan
 ```text
 Color = (Blue × 1) + (Red × 2) + (Green × 4)
 ```
+
+This numbering has red as 2 and green as 4, the order used for palette register values. The BIOS and register `D269` number colors the IBM way, with green as 2 and red as 4.
 
 Using the QX-11 plane order found during testing:
 
@@ -542,7 +546,8 @@ The following details still require hardware tracing or controlled experiments:
 - Whether the external RGB signals are strict TTL levels or resistor-shaped levels intended for the Epson monitor.
 - Exact pin-by-pin Boolean equations combining the motherboard GAVDP RGB signals with the optional ICRT RGB signals in the 74HCT00, and their routing into the 74HC541.
 - Exact function of connector pin 9.
-- Whether any undocumented mode provides intensity or palette control.
+- Whether any undocumented mode provides intensity control.
+- The visible effect of the palette registers described in [GAVDP, section 12.3](GAVDP.md#123-c864-ca65-cc66-ce67--palette).
 - Complete relationship between the `8000h`, `8008h`, and `9000h` CPU-visible selections and the six physical VRAM DRAM devices.
 - Whether color-plane writes can be enabled simultaneously for accelerated fills.
 - Whether GAVDP logical-operation hardware exists but has not yet been identified.
