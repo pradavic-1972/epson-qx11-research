@@ -11,7 +11,7 @@ The GAVDP is Epson's native video gate array, distinct from the optional IBM-com
 - Eleven memory-mapped byte control locations, plus BIOS RAM shadows; these are not eleven physical registers in conventional RAM.
 - Hardware display origin and magnification operate independently of CPU VRAM addressing.
 - Real QX-11 testing on December 13, 2026 confirmed C261 horizontal zoom up to 8× and vertical zoom up to 4× in Mode 7, and movable 2×2 full-display viewports.
-- Testing on December 28, 2026 confirmed magnification and line-by-line scrolling in color Mode 2, and the address of each color plane in both CPU layouts.
+- Testing on December 28, 2026 confirmed magnification and line-by-line scrolling in color Mode 2, the address of each color plane in both CPU layouts, and the four palette registers.
 
 ## Register reference
 
@@ -23,7 +23,7 @@ Offsets are relative to segment 8000h.
 | C261 | Hardware magnification: bits 3:2 = 1/2/4/8× horizontal; bits 1:0 = observed 1/2/2/4× vertical; high nibble unknown |
 | C462 | Horizontal byte-column origin (bits 6:0); Mode-7 half selection (bit 7) |
 | C663 | Vertical line origin within selected half |
-| C864, CA65, CC66, CE67 | Palette, one nibble per color (values from the BIOS; colors seen in modes 4 and 6 agree, mode 2 not yet tested) |
+| C864, CA65, CC66, CE67 | Palette, one nibble per color (confirmed in modes 2, 4 and 6) |
 | D068 | CPU row/column organization (bit 7), monitor profile (bits 2:0), unknown bits 6:3 |
 | D269 | Colors of combined writes: 1 bits (2:0) and 0 bits (6:4); display blanking (bit 7) |
 | D46A | Unknown control, BIOS base value 77h |
