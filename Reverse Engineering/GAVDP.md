@@ -1,6 +1,6 @@
 # Epson QX-11 / QC-11 GAVDP — Reverse Engineering Notes
 
-> **Updated:** 2026-12-13  
+> **Updated:** 2026-12-28 (color planes, color-mode zoom and scroll, D269, palette registers)  
 > **Status:** based on repeatable real-hardware tests and QX-11 BIOS disassembly.
 >
 > When emulator behavior differs from the physical QX-11, **real hardware is the reference**.
@@ -18,7 +18,7 @@ The organization is selected by **bit 7 of the memory-mapped register at physica
 
 The display origin is controlled separately by `C462h` and `C663h`. Hardware magnification is controlled by `C261h`; the December 2026 tests demonstrate a movable magnified viewport.
 
-The four registers currently understood best are:
+The registers understood best are:
 
 | Physical address | Current interpretation |
 |---|---|
@@ -26,6 +26,7 @@ The four registers currently understood best are:
 | `8C462h` | horizontal display origin + Mode-7 200-line half selector |
 | `8C663h` | vertical display origin |
 | `8C261h` | independent horizontal/vertical hardware magnification |
+| `8D269h` | colors used by combined writes + display blanking |
 
 This document replaces earlier interpretations that described VRAM as permanently column-oriented, `C663` as a 25-row ring index, or `D068` as having a "bit 8 scroll mode".
 
@@ -38,18 +39,18 @@ All addresses below are byte-write locations in segment `8000h` (physical addres
 | Offset | Physical | BIOS shadow | Function / evidence |
 |---|---|---|---|
 | `C060` | `8C060h` | `0808` | Base video-mode / page configuration. BIOS uses 11h, 31h, 35h; bit 5 correlates with 320/640-pixel mode families, bit 2 with 200/400-line mode families. Page-switch path writes 11h/B1h. Exact individual bit functions and interaction with C261 remain unresolved. |
-| `C261` | `8C261h` | `0809` | Hardware magnification. Bits 3:2 select 1/2/4/8× horizontal; bits 1:0 give observed 1/2/2/4× vertical in Mode 7. Upper nibble unknown. Confirmed on real hardware, December 2026. |
-| `C462` | `8C462h` | `080A` | Horizontal source byte-column origin (bits 6:0); Mode-7 200-line half selection (bit 7). Confirmed, including during 2× zoom. |
-| `C663` | `8C663h` | `080B` | Vertical source scanline origin within selected half. Confirmed, including central magnified viewport. |
-| `C864` | `8C864h` | `080F` | Color/palette configuration candidate; BIOS writes 10h or 50h in the base mode table. Exact mapping unverified. |
-| `CA65` | `8CA65h` | `0810` | Color/palette configuration candidate; BIOS writes 54h or 73h. Exact mapping unverified. |
-| `CC66` | `8CC66h` | `0811` | Color/palette configuration candidate; BIOS writes 32h or 50h. Exact mapping unverified. |
-| `CE67` | `8CE67h` | `0812` | Color/palette configuration candidate; BIOS writes 76h or 73h. Exact mapping unverified. |
+| `C261` | `8C261h` | `0809` | Hardware magnification. Bits 3:2 select 1/2/4/8× horizontal; bits 1:0 give 1/2/2/4× vertical. Upper nibble unknown. Confirmed on real hardware in Mode 7 and in color Mode 2. See section 13. |
+| `C462` | `8C462h` | `080A` | Horizontal source byte-column origin (bits 6:0); Mode-7 200-line half selection (bit 7). Confirmed, including with C261 magnification. Also selects the page in the 40-column modes. See section 7. |
+| `C663` | `8C663h` | `080B` | Vertical source scanline origin (within the selected half in Mode 7). Confirmed, including line-by-line scrolling of a magnified color screen. See section 8. |
+| `C864` | `8C864h` | `080F` | Palette: color 0 (low nibble) and color 1 (high nibble). Confirmed on real hardware in modes 2, 4 and 6. See section 12.3. |
+| `CA65` | `8CA65h` | `0810` | Palette: colors 2 (low) and 3 (high). Same evidence as `C864`. |
+| `CC66` | `8CC66h` | `0811` | Palette: colors 4 (low) and 5 (high). Same evidence as `C864`. |
+| `CE67` | `8CE67h` | `0812` | Palette: colors 6 (low) and 7 (high). Same evidence as `C864`. |
 | `D068` | `8D068h` | `080C` | CPU VRAM layout (bit 7); monitor profile (bits 2:0); bits 6:3 unknown. |
-| `D269` | `8D269h` | `080D` | Display blanking (bit 7: 1 = blank); lower bits used in BIOS attribute-related paths, exact decode unresolved. |
+| `D269` | `8D269h` | `080D` | Bits 2:0 and 6:4: colors of the 1 and 0 bits in combined writes (confirmed). Bit 7: 1 = display blanked. Bit 3 not used by the BIOS. See section 12. |
 | `D46A` | `8D46Ah` | `080E` | Unknown control; initialized to 77h in all eight base mode records. No isolated hardware decode. |
 
-The four candidate palette bytes must not be mistaken for a proven programmable RGB lookup table. Their mode-dependent values are BIOS evidence only; the individual fields require isolated tests. Native eight-color output and plane organization are described in [RGB Color Graphics](QX11_RGB_Color_Graphics.md).
+The registers occupy offsets that no visible pixel uses: their low byte (`60h`–`6Ah`) is beyond column 79 in the row layout, and their column number is beyond 79 in the column layout. The whole area above `C000h` is not register space, though. In the row layout, scanlines 192–199 are at `C000h`–`C74Fh`.
 
 ---
 
@@ -260,9 +261,62 @@ The `9000h` lower-half behavior in the row-oriented state has been observed on r
 
 ---
 
-## 6. Mode 6 — 640×200 Monochrome
+## 6. Modes 0–6 — Three Color Planes
 
-Mode 6 is especially useful for direct monochrome software because combined/broadcast write apertures have been identified.
+### 6.0 One format for every mode
+
+Modes 0–6 all use the same framebuffer: three one-bit planes of 80 bytes × 200 lines, 48,000 bytes in total. Modes 4 and 5 are not packed two bits per pixel as on a CGA. In every mode except 7, the BIOS pixel services read and write all three planes.
+
+```text
+color = blue | (green << 1) | (red << 2)        IBM order, 0..7
+```
+
+The segment that reaches each plane depends on `D068.7`:
+
+| Plane | Color bit | Column layout (`D068.7 = 0`) | Row layout (`D068.7 = 1`) |
+|---|---:|---|---|
+| Blue | 0 | `8000h` | `8000h` |
+| Green | 1 | `8010h` | `9000h` |
+| Red | 2 | `9000h` | `8008h` |
+| All three, combined write | — | `9010h` | `9008h` |
+
+```text
+column layout:  offset = (X >> 3) * 0200h + Y
+row layout:     offset = Y * 0100h + (X >> 3)
+mask = 80h >> (X & 7)
+```
+
+Green and red change places between the layouts: `9000h` is green in the row layout and red in the column layout. Software that switches `D068.7` has to switch its segment table too.
+
+The column planes were measured on a real QX-11 with `PLANES.COM` on 2026-12-28 by writing each plane and reading it back. Both layouts match the tables the BIOS copies to RAM:
+
+| ROM (`F107h`) | RAM | Contents |
+|---|---|---|
+| `484Fh` | `0000:0813` | row segments: `9000 8008 8000`, combined `9008` |
+| `4857h` | `0000:081B` | column segments: `8010 9000 8000`, combined `9010` |
+| `4871h` | `0000:0835` | color bit of each plane above: `02 04 01` (green, red, blue) |
+
+As address bits, with `a` = physical address − `80000h`:
+
+| `a` bit 16 | Column layout, `a` bit 8 | Plane | Row layout, `a` bit 7 | Plane |
+|---:|---:|---|---:|---|
+| 0 | 0 | blue | 0 | blue |
+| 0 | 1 | green | 1 | red |
+| 1 | 0 | red | 0 | green |
+| 1 | 1 | combined | 1 | combined |
+
+What the modes change:
+
+| Mode | Display | Byte columns used |
+|---|---|---|
+| 0, 1 | 40×25 text on 320×200 | 40 per page, two pages |
+| 2, 3 | 80×25 text on 640×200 | 80 |
+| 4, 5 | 320×200, four colors | 40 per page, two pages |
+| 6 | 640×200, white on black | 80 |
+
+Text is not a hardware mode. The BIOS draws each character into the planes.
+
+Mode 6 is especially useful for direct monochrome software because the combined write apertures were identified there first.
 
 ### 6.1 Column-centric Mode 6
 
@@ -290,23 +344,11 @@ offset = Y * 0100h + (X >> 3)
 mask   = 80h >> (X & 7)
 ```
 
-The BIOS row-oriented individual plane aliases are:
-
-```text
-9000h
-8008h
-8000h
-```
-
-The corresponding combined/broadcast aperture identified in the row-oriented diagnostic is:
-
-```text
-9008h
-```
+The planes are `8000h` (blue), `8008h` (red) and `9000h` (green). The combined aperture is `9008h`.
 
 ### 6.3 Combined-aperture caution
 
-The combined apertures are established as useful **write paths**.
+The combined apertures are **write paths**. One byte written there sets all three planes, using the colors held in `D269` (section 12.1).
 
 Do not assume that reads from `9010h` or `9008h` return the same value as an ordinary framebuffer plane until that behavior is separately verified.
 
@@ -359,6 +401,17 @@ This half swap is confirmed on real hardware.
 
 The BIOS also explicitly uses `C462.7` this way when a Mode-7 logical vertical origin crosses the 200-line boundary.
 
+### 7.3 Pages in the 320-pixel modes
+
+Modes 0, 1, 4 and 5 show 40 of the 80 byte columns, so VRAM holds two pages side by side. The BIOS page switch writes:
+
+```text
+page 0:  byte columns  0-39    C462 = 00h    C060 = 11h
+page 1:  byte columns 40-79    C462 = 28h    C060 = B1h
+```
+
+The same works in Mode 2 with `C261 = 04h`. `HALLEY.EXE` keeps its title screen in columns 40–79 and the game in columns 0–39, and changes between them by writing only `C462` (`C060` stays at `31h`).
+
 ---
 
 ## 8. C663 — Vertical Display Origin
@@ -397,6 +450,18 @@ Thus the 400-line Mode-7 vertical origin is split between:
 C462.7 = which 200-line half is first
 C663   = line offset inside that half
 ```
+
+### 8.1 Modes 0–6
+
+The color modes have 200 lines, so `C663` alone is the vertical origin and `C462.7` is not used:
+
+```text
+source_y = (C663 + screen_y) mod 200
+```
+
+The BIOS scrolls text in these modes by moving `C663` by one character row and clearing the row that comes into view.
+
+On real hardware in Mode 2, `C663` was changed on every frame at 50 frames per second, both unmagnified (0–3) and with 2× magnification (0–100). The picture scrolled one line at a time without redrawing anything. Example: `PCOLOR2.EXE`, key `V`.
 
 ---
 
@@ -585,20 +650,98 @@ An application that permanently disables the BIOS cursor, avoids BIOS text rende
 
 ---
 
-## 12. D269 — Partial Decode
+## 12. Colors: D269 and the Palette Registers
 
-`D269` is still only partially understood.
+### 12.1 D269 — colors of a combined write
 
-The established display-control behavior is:
+| Bits | Function |
+|---|---|
+| 2:0 | color of the `1` bits written through `9010h` / `9008h` |
+| 3 | not used by the BIOS |
+| 6:4 | color of the `0` bits |
+| 7 | 1 = display blanked, 0 = display enabled |
+
+Both colors use IBM order: blue 1, green 2, red 4. For each plane `p` (0 blue, 1 green, 2 red), one combined write stores:
 
 ```text
-D269.7 = 1 -> display disabled / blanked
-D269.7 = 0 -> display enabled
+plane[p] = (D269 bit p       ? data      : 00h)
+        OR (D269 bit (p + 4) ? NOT data  : 00h)
 ```
 
-The BIOS also modifies lower bits during character/attribute-related work, but their individual meanings are not yet sufficiently decoded.
+Example: `D269 = 16h` and data `F0h` give four yellow pixels followed by four blue ones.
 
-The previous description of `D269` as a fully decoded PC-like attribute latch should therefore be considered obsolete.
+```asm
+mov ax,8000h
+mov es,ax
+mov byte ptr es:[0D269h],16h    ; 1 bits yellow, 0 bits blue
+mov ax,9010h                    ; column layout
+mov es,ax
+mov byte ptr es:[di],0F0h
+```
+
+`D269` affects only combined writes. Writes to a single plane store the byte unchanged.
+
+This is confirmed on real hardware. It is also how the BIOS colors text: it writes the character attribute `AND 77h` to `D269`, then draws the glyph through the combined aperture. An earlier version of this page treated the attribute-latch description as obsolete; for combined writes it is correct.
+
+### 12.2 Clearing
+
+With a zero in bits 6:4, writing `00h` through the combined aperture clears a byte in all three planes at once. This is the fastest way to erase in a color mode.
+
+### 12.3 C864, CA65, CC66, CE67 — palette
+
+These four registers hold eight nibbles, one for each color number:
+
+| Register | Low nibble | High nibble |
+|---|---|---|
+| `C864` | color 0 | color 1 |
+| `CA65` | color 2 | color 3 |
+| `CC66` | color 4 | color 5 |
+| `CE67` | color 6 | color 7 |
+
+The color number is in IBM order. The value has red and green exchanged:
+
+```text
+value bit 0 = blue
+value bit 1 = red
+value bit 2 = green
+```
+
+The BIOS exchanges these two bits in the routine at physical address `F1DDBh` before it stores a palette value.
+
+| Record | `C864 CA65 CC66 CE67` | Colors 0–7 appear as |
+|---|---|---|
+| Modes 0–3 and 7 | `10 54 32 76` | black, blue, green, cyan, red, magenta, yellow, white |
+| Modes 4, 5 | `50 73 50 73` | black, cyan, magenta, white, then the same four again |
+| Mode 6, and modes 0–6 with the monochrome setting | `70 77 77 77` | black, then white for all the others |
+
+The last row comes from a second table (`F107:4AD0`) that replaces the values in the mode record.
+
+In modes 4 and 5 the red plane therefore makes no difference, which leaves the four colors of the CGA palette. `INT 10h AH=0Bh` (modes 4 and 5) and `AH=10h` (any mode) change these registers.
+
+**Tested on a real QX-11 on 2026-12-28** with `PALTEST.COM`. The program draws eight color bars once in mode 2 and then writes only these four registers:
+
+| Mode | Registers | Result on screen |
+|---|---|---|
+| 2 | `10 54 32 76` | normal colors |
+| 2 | `C864 = 11h` | black turns blue |
+| 2 | `C864 = 12h` | black turns red |
+| 2 | `C864 = 14h` | black turns green |
+| 2 | `67 23 45 01` | all eight colors reversed |
+| 2 | `50 73 50 73` | black, cyan, magenta, white, twice |
+| 2 | `70 77 77 77` | black, then seven white bars |
+| 2 | `10 54 77 77` | black, blue, green, cyan, then four white bars |
+| 2 | colors 1–6 rotated in a loop | the bars change color continuously |
+| 2 | `INT 10h AH=10h`, color 0 = 4 | black turns red |
+| 4 | BIOS pixels in colors 1, 2, 3 | cyan, magenta, white; after `AH=0Bh` with `BX = 0100h`: green, red, yellow |
+| 6 | BIOS pixels in colors 1, 2, 3 | all white |
+
+This confirms the order of the nibbles, the exchanged red and green bits, and that a change appears on the picture already on the screen. VRAM does not change.
+
+With `10 54 77 77`, every pixel set in the red plane looks white, whatever the blue and green planes contain. The red plane then works as a one-color layer over a four-color picture.
+
+The BIOS palette calls write all four registers from the shadows at `0000:080F–0812`. A program that writes the registers directly loses its values at the next such call or mode set, unless it updates the shadows too.
+
+`D46A` is `77h` in every mode record. Its function is unknown.
 
 ---
 
@@ -667,6 +810,32 @@ All values in this table are hexadecimal. Observations were reported by the phys
 
 This establishes that display-origin selection and magnification compose: the origin is selected in source framebuffer coordinates and the selected region is enlarged to fill the display. The central case demonstrates selection beyond fixed quadrants.
 
+### 13.3.1 Color Mode 2 on real hardware
+
+Tested on 2026-12-28 with a color profile in `D068`:
+
+| C261 | C462 | C663 | Program | Result |
+|---|---|---|---|---|
+| 05 | 00 | 00–64, changing every frame | `PCOLOR2.EXE`, key `V` | The left half of the screen (320×100 pixels) fills the display and scrolls smoothly, in the right colors |
+| 04 | 00 and 28 | 00 | `HALLEY.EXE` | 320×200 screen with eight colors; `C462` changes between two pages |
+
+`HALLEY.EXE` also passes briefly through `09h` and `0Fh`. Those settings were not checked one by one.
+
+Mode 2 has 200 lines, so a vertical factor of 2 leaves 100 visible lines and a factor of 4 leaves 50.
+
+### 13.3.2 C261 in the BIOS mode records
+
+`C261` is also how the BIOS makes the 320-pixel modes. Modes 0, 1, 4 and 5 load `C261 = 04h`, which doubles every pixel horizontally and leaves 40 byte columns in view.
+
+With the monochrome monitor setting, the BIOS sets bit 0 as well in every mode except 7, so that 200 lines fill the 400-line display. A program should read the shadow at `0000:0809` and add its own bits to it:
+
+```text
+if shadow bit 0 = 0:  zoom 2x2 = shadow OR 05h
+if shadow bit 0 = 1:  zoom 2x2 = shadow OR 07h
+```
+
+The second case follows from the vertical bits in 13.1 and has not been tested.
+
 ### 13.4 Programming the viewport
 
 For Mode 7, the following model is consistent with the tests:
@@ -676,6 +845,15 @@ source_x = (C462 & 7Fh) * 8
 source_y = C663 + (200 if C462 bit 7 is set, else 0)
 source_width  = 640 / horizontal_zoom
 source_height = 400 / vertical_zoom
+```
+
+For modes 0–6:
+
+```text
+source_x = (C462 & 7Fh) * 8 + screen_x / horizontal_zoom
+source_y = C663 + screen_y / vertical_zoom
+visible width  = 640 / horizontal_zoom
+visible height = 200 / vertical_zoom          (color profile)
 ```
 
 For non-wrapping viewports use byte-aligned X and a valid source Y within 0..399. The baseline origin registers support circular scrolling; precise wrap behavior and single-step granularity with every zoom factor remain to be tested.
@@ -694,7 +872,7 @@ Save and restore the application's known register state and BIOS shadows as appr
 
 A 2×2 viewport requires only 8,000 bytes of visible 1-bpp pixel data versus 32,000 for the full Mode-7 image. This is not a reduction in allocated VRAM or an automatic CPU speedup; software must restrict rendering to the smaller source area and retain the normal address strides.
 
-The experiments establish movable full-display enlargement, not an inset magnifying window with unchanged surrounding pixels. Color-mode behavior, upper C261 bits, and combinations marked predicted remain open.
+The experiments establish movable full-display enlargement, not an inset magnifying window with unchanged surrounding pixels. Upper C261 bits, combinations marked predicted, and wrapping while magnified remain open.
 
 ### 13.5 BIOS mode records and remaining control locations
 
@@ -756,6 +934,47 @@ C663      = vertical scanline origin within selected half
 
 Implement C261 as display-fetch magnification independent of CPU layout and source-origin selection. Do not simply resize the logical framebuffer when a zoom bit changes. For the tested Mode-7 settings the output samples a smaller source region beginning at C462/C663; the same VRAM contents remain accessible. Reproduce all ten QXZOOM steps above, then validate higher combined factors, wrapping and the distinct vertical bits before claiming full accuracy. This is a reference specification, not a claim that the current MAME driver already implements it.
 
+Apply the horizontal factor only once. The 40-column width of modes 0, 1, 4 and 5 already comes from `C261 = 04h`. A driver that also derives 40 columns from `C060 = 11h` would show those modes twice as wide as they should be.
+
+### 14.2.2 Color planes and palette
+
+```cpp
+// a = physical address - 0x80000, with the register offsets already handled.
+// Returns -1 = no pixel, 0 = blue, 1 = green, 2 = red, 3 = combined write.
+static int gavdp_decode(uint32_t a, bool row_layout, int &xbyte, int &y)
+{
+	const int seg = (a >> 16) & 1;
+	int plane;
+	if (row_layout)
+	{
+		static const int8_t map[4] = { 0, 2, 1, 3 };    // 8000 8008 9000 9008
+		xbyte = a & 0x7f;
+		y = (a >> 8) & 0xff;
+		plane = map[(seg << 1) | ((a >> 7) & 1)];
+	}
+	else
+	{
+		static const int8_t map[4] = { 0, 1, 2, 3 };    // 8000 8010 9000 9010
+		xbyte = (a >> 9) & 0x7f;
+		y = a & 0xff;
+		plane = map[(seg << 1) | ((a >> 8) & 1)];
+	}
+	return (xbyte < 80 && y < 200) ? plane : -1;
+}
+```
+
+Test addresses, each written with `FFh`:
+
+| `D068.7` | Address | Plane | X, Y |
+|---:|---|---|---|
+| 0 | `8000:0200` | blue | 8, 0 |
+| 0 | `8010:0205` | green | 8, 5 |
+| 0 | `9000:9EC7` | red | 632, 199 |
+| 0 | `9010:0A64` | all, from `D269` | 40, 100 |
+| 1 | `8008:0501` | red | 8, 5 |
+| 1 | `9000:0501` | green | 8, 5 |
+| 1 | `9008:C74F` | all, from `D269` | 632, 199 |
+
 ### 14.3 Remove the obsolete D068 "bit 8 scroll mode" model
 
 `D068` is byte-written by the BIOS.
@@ -804,6 +1023,10 @@ column combined writes -> 9010h
 row combined writes    -> 9008h
 ```
 
+In color modes, set the colors in `D269` before a combined write (section 12.1), and use the plane segments that belong to the selected layout (section 6.0).
+
+Write to VRAM in **bytes**. On real hardware, word writes (`STOSW`, `MOVSW`) produce visible snow. Byte writes do not, and neither do byte or word reads.
+
 This permits primitives to choose the most efficient organization:
 
 | Primitive | Natural organization |
@@ -833,6 +1056,12 @@ This permits primitives to choose the most efficient organization:
 - Mode-6 `9008h` works as the row-oriented combined write aperture in the diagnostic.
 - BIOS video-busy protection prevents software-cursor interference during row-oriented access.
 - `D269.7` disables/blanks the display.
+- Color planes in the column layout: `8000h` blue, `8010h` green, `9000h` red, `9010h` combined.
+- Color planes in the row layout: `8000h` blue, `8008h` red, `9000h` green, `9008h` combined.
+- `D269` bits 2:0 and 6:4 set the colors of a combined write.
+- `C261` magnification and `C663` line-by-line scrolling work in color Mode 2.
+- Word writes to VRAM cause snow; byte writes do not.
+- `C864`, `CA65`, `CC66` and `CE67` are a palette: one nibble per color, with red and green exchanged in the value. Changes show at once, in modes 2, 4 and 6.
 - `C261` selects independent magnification; observed horizontal factors 1/2/4/8× and vertical factors 1/2/2/4×.
 - All ten QXZOOM viewport steps succeeded on a physical QX-11.
 
@@ -844,6 +1073,8 @@ This permits primitives to choose the most efficient organization:
 - BIOS character rendering selects column-centric access.
 - BIOS software cursor selects column-centric access.
 - Mode-7 BIOS display-origin code splits a 400-line origin between `C462.7` and `C663`.
+- Modes 0–6 share one three-plane format; modes 4 and 5 differ in width and palette values.
+- Modes 0, 1, 4 and 5 get their 320-pixel width from `C261 = 04h`.
 - `D068` lower-profile values are selected from `02h`, `03h`, `05h`, and `07h`.
 
 ### Still unresolved
@@ -851,9 +1082,8 @@ This permits primitives to choose the most efficient organization:
 - exact electrical/timing meaning of `D068` bits 2..0 beyond the known profile values
 - exact mapping of `03h`, `05h`, and `07h` to the three color monitor configurations
 - function, if any, of `D068` bits 6..3
-- lower-bit semantics of `D269`
-- full bit decode of `C060`, candidate palette registers `C864`, `CA65`, `CC66`, `CE67`, and `D46A`
-- C261 upper nibble, exact vertical-bit distinction, untested combined magnifications, color-mode behavior and zoomed wrap/granularity
+- full bit decode of `C060`; function of `D46A` and of `D269` bit 3
+- C261 upper nibble, exact vertical-bit distinction, untested combined magnifications, and wrapping while magnified
 - read semantics of the combined/broadcast apertures
 - any additional undocumented GAVDP modes or aliases
 
@@ -886,5 +1116,7 @@ C663      -> vertical scanline origin within that half
 ```
 
 C261 controls the magnification of the selected source region, independently of the CPU VRAM layout. In the verified 2×2 case, C462/C663 can select any of the four quarters or the central region without moving VRAM contents.
+
+In the color modes, three planes hold blue, green and red. `D269` lets one byte write set all three, and four palette registers define how each of the eight color numbers looks.
 
 This model is supported by repeatable real-QX-11 tests and BIOS analysis and should be used as the reference behavior for future QX-11 software and emulator work.
