@@ -547,7 +547,7 @@ The following details still require hardware tracing or controlled experiments:
 - Exact pin-by-pin Boolean equations combining the motherboard GAVDP RGB signals with the optional ICRT RGB signals in the 74HCT00, and their routing into the 74HC541.
 - Exact function of connector pin 9.
 - Whether any undocumented mode provides intensity control.
-- The visible effect of the palette registers described in [GAVDP, section 12.3](GAVDP.md#123-c864-ca65-cc66-ce67--palette).
+- The effect in mode 2 of the palette registers described in [GAVDP, section 12.3](GAVDP.md#123-c864-ca65-cc66-ce67--palette).
 - Complete relationship between the `8000h`, `8008h`, and `9000h` CPU-visible selections and the six physical VRAM DRAM devices.
 - Whether color-plane writes can be enabled simultaneously for accelerated fills.
 - Whether GAVDP logical-operation hardware exists but has not yet been identified.

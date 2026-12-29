@@ -42,7 +42,7 @@ All addresses below are byte-write locations in segment `8000h` (physical addres
 | `C261` | `8C261h` | `0809` | Hardware magnification. Bits 3:2 select 1/2/4/8× horizontal; bits 1:0 give 1/2/2/4× vertical. Upper nibble unknown. Confirmed on real hardware in Mode 7 and in color Mode 2. See section 13. |
 | `C462` | `8C462h` | `080A` | Horizontal source byte-column origin (bits 6:0); Mode-7 200-line half selection (bit 7). Confirmed, including with C261 magnification. Also selects the page in the 40-column modes. See section 7. |
 | `C663` | `8C663h` | `080B` | Vertical source scanline origin (within the selected half in Mode 7). Confirmed, including line-by-line scrolling of a magnified color screen. See section 8. |
-| `C864` | `8C864h` | `080F` | Palette: color 0 (low nibble) and color 1 (high nibble). From BIOS analysis; effect on the output not yet tested. See section 12.3. |
+| `C864` | `8C864h` | `080F` | Palette: color 0 (low nibble) and color 1 (high nibble). Values from the BIOS; colors seen in modes 4 and 6 agree. Not yet tested in mode 2. See section 12.3. |
 | `CA65` | `8CA65h` | `0810` | Palette: colors 2 (low) and 3 (high). Same evidence as `C864`. |
 | `CC66` | `8CC66h` | `0811` | Palette: colors 4 (low) and 5 (high). Same evidence as `C864`. |
 | `CE67` | `8CE67h` | `0812` | Palette: colors 6 (low) and 7 (high). Same evidence as `C864`. |
@@ -718,7 +718,19 @@ The last row comes from a second table (`F107:4AD0`) that replaces the values in
 
 In modes 4 and 5 the red plane therefore makes no difference, which leaves the four colors of the CGA palette. `INT 10h AH=0Bh` (modes 4 and 5) and `AH=10h` (any mode) change these registers.
 
-**Evidence:** BIOS analysis only. Nobody has yet changed these registers in isolation on a real QX-11 and watched the screen. If they act immediately in Mode 2, a program could change or cycle colors over the whole screen with four byte writes.
+**Evidence.** On a real QX-11, graphics in mode 4 appear in black, cyan, magenta and white, and mode 6 appears entirely in white on black. This is the owner's recollection of the machine in use, reported on 2026-12-28, not a dedicated test. It agrees with the table above, and the planes alone would not produce it: the BIOS pixel routine draws color 1 in the blue plane only and color 2 in the green plane only, so without a palette they would be blue and green in both modes.
+
+Text in mode 6 is not evidence, because the BIOS draws it in all three planes.
+
+Mode 2 has not been tested. It should behave the same way, since its mode record equals the one for mode 6 except for these four registers. A quick test with `DEBUG` in color mode 2:
+
+```text
+-e 8000:c864 11     black should turn blue
+-e 8000:c864 12     black should turn red
+-e 8000:c864 10     normal again
+```
+
+If the change shows at once, a program can change or cycle colors over the whole screen with up to four byte writes.
 
 `D46A` is `77h` in every mode record. Its function is unknown.
 
@@ -1040,6 +1052,7 @@ This permits primitives to choose the most efficient organization:
 - `D269` bits 2:0 and 6:4 set the colors of a combined write.
 - `C261` magnification and `C663` line-by-line scrolling work in color Mode 2.
 - Word writes to VRAM cause snow; byte writes do not.
+- Modes 4 and 6 show the colors that the BIOS palette values describe (from use of the machine, not a dedicated test).
 - `C261` selects independent magnification; observed horizontal factors 1/2/4/8× and vertical factors 1/2/2/4×.
 - All ten QXZOOM viewport steps succeeded on a physical QX-11.
 
@@ -1061,7 +1074,7 @@ This permits primitives to choose the most efficient organization:
 - exact electrical/timing meaning of `D068` bits 2..0 beyond the known profile values
 - exact mapping of `03h`, `05h`, and `07h` to the three color monitor configurations
 - function, if any, of `D068` bits 6..3
-- visible effect of the palette registers, and whether they act in every mode
+- effect of the palette registers in modes 2 and 3, and whether a change shows immediately
 - full bit decode of `C060`; function of `D46A` and of `D269` bit 3
 - C261 upper nibble, exact vertical-bit distinction, untested combined magnifications, and wrapping while magnified
 - read semantics of the combined/broadcast apertures
@@ -1097,6 +1110,6 @@ C663      -> vertical scanline origin within that half
 
 C261 controls the magnification of the selected source region, independently of the CPU VRAM layout. In the verified 2×2 case, C462/C663 can select any of the four quarters or the central region without moving VRAM contents.
 
-In the color modes, three planes hold blue, green and red. `D269` lets one byte write set all three, and four palette registers appear to define how each of the eight colors looks.
+In the color modes, three planes hold blue, green and red. `D269` lets one byte write set all three, and four palette registers define how each of the eight color numbers looks.
 
 This model is supported by repeatable real-QX-11 tests and BIOS analysis and should be used as the reference behavior for future QX-11 software and emulator work.

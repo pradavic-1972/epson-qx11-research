@@ -23,7 +23,7 @@ Offsets are relative to segment 8000h.
 | C261 | Hardware magnification: bits 3:2 = 1/2/4/8× horizontal; bits 1:0 = observed 1/2/2/4× vertical; high nibble unknown |
 | C462 | Horizontal byte-column origin (bits 6:0); Mode-7 half selection (bit 7) |
 | C663 | Vertical line origin within selected half |
-| C864, CA65, CC66, CE67 | Palette, one nibble per color (BIOS analysis; visible effect not yet tested) |
+| C864, CA65, CC66, CE67 | Palette, one nibble per color (values from the BIOS; colors seen in modes 4 and 6 agree, mode 2 not yet tested) |
 | D068 | CPU row/column organization (bit 7), monitor profile (bits 2:0), unknown bits 6:3 |
 | D269 | Colors of combined writes: 1 bits (2:0) and 0 bits (6:4); display blanking (bit 7) |
 | D46A | Unknown control, BIOS base value 77h |
