@@ -1,5 +1,5 @@
 ; ============================================================================
-; QX11SCI.DRV - Universal SCI0 video driver for Epson QX-11
+; QX-11 Color/Monochrome V2 - SCI0 video driver for Epson QX-11
 ; Derived from the PC1.DRV source supplied by the user.
 ;
 ; Target:
@@ -29,17 +29,23 @@
 ;   bit 3 = Intensity
 ;
 ; Intensity approximation:
-;   One pixel of 0each doubled pair is forced white for colors 8-15.
+;   Color mode mixes up to four QX dots (2 wide x 2 lines) per SCI color; see
+;   the "COLOR MIX" list below.
 ;
 ; BUILD:
-;   nasm -f bin -o QX11SCI.DRV QX11SCI.ASM
+;   nasm -f bin -o QX11V2.DRV QX11VID.asm
 ;
 ; NOTE:
-;   This version builds one scanline worth of Blue/Red/Green bytes in
-;   temporary buffers, then copies 0each whole buffer to VRAM. This avoids
-;   changing ES for every generated QX byte. The pixel converter uses
-;   precomputed 256-byte lookup tables, row copies use MOVSW where possible,
-;   and cursor redraw is limited to rectangles that overlap the cursor.
+;   Color and mono rows are written straight to VRAM, always one byte at a
+;   time: word writes to VRAM cause visible snow on the real QX-11.
+;   When the next four pixels equal the last four, the previous result is
+;   reused. Long repeats are filled with REP STOSB. If such a run has one
+;   color on black, the combined window (9008h) fills all three planes at once.
+;   The cursor is drawn by byte from the saved background.
+;
+;   Optional build switch:  -dGENTLE_FILL
+;   replaces REP STOSB with a slower loop, in case fast fills cause snow. Tested on a
+;   real QX-11 without it: no snow seen.
 ; ============================================================================
 
 [bits 16]
@@ -61,6 +67,10 @@ MONO_ROWS       equ 400
 QX_BLUE_SEG     equ 08000h
 QX_RED_SEG      equ 08008h
 QX_GREEN_SEG    equ 09000h
+QX_COMBINED_OFS equ 0080h        ; from 9000h: window 9008h, writes all planes
+GAVDP_COMBINED  equ 0D269h       ; bits 0-2 color of 1 bits, 4-6 of 0 bits
+COMBINED_NORMAL equ 07h          ; BIOS value: white on black
+RUN_LOOKAHEAD   equ 3            ; words ahead to test before trying a fill
 MONO_BOTTOM_SEG equ 09000h       ; working 640x400 driver second 200-row bank
 
 ; QX-11 GAVDP display-origin registers (memory mapped through segment 8000h)
@@ -84,7 +94,7 @@ driver_name:
         db      4,"qx11"
 
 description:
-        db      27,"Epson QX-11 Color/Mono SCI0"
+        db      25,"QX-11 Color/Monochrome V2"
 
 call_tab:
         dw      get_color_depth         ; BP =  0
@@ -115,122 +125,97 @@ rows_left       dw      0
 src_row_offset  dw      0
 dst_row_offset  dw      0
 
-; One generated QX scanline per plane (maximum visible width = 80 bytes)
-blue_row        times QX_VISIBLE_BPR db 0
-red_row         times QX_VISIBLE_BPR db 0
-green_row       times QX_VISIBLE_BPR db 0
-mono_top_row    times QX_VISIBLE_BPR db 0
-mono_bottom_row times QX_VISIBLE_BPR db 0
+combined_now    db      COMBINED_NORMAL ; value now in GAVDP_COMBINED
+fill_left       dw      0               ; bytes still to do after a fill
+and_mask        times 6 db 0            ; one cursor row, two dots per pixel
+xor_mask        times 6 db 0
 
 ; SCI software cursor: 4-byte header + 16 AND words + 16 XOR words.
 cursor_shape    times 68 db 0
-pair_masks      db 0C0h,030h,00Ch,003h
+; Four cursor pixels to eight QX dots.
+double_dots     db 000h,003h,00Ch,00Fh,030h,033h,03Ch,03Fh
+                db 0C0h,0C3h,0CCh,0CFh,0F0h,0F3h,0FCh,0FFh
 
-; Table-driven SCI-byte to QX-plane conversion. 0Each source byte contains two
-; SCI pixels. *_hi places them in destination bits 7..4; *_lo places them in
-; bits 3..0. Intensity is already folded into every plane table.
-blue_hi:
-        db 00h,30h,00h,30h,00h,30h,00h,30h,10h,30h,10h,30h,10h,30h,10h,30h
-        db 0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h
-        db 00h,30h,00h,30h,00h,30h,00h,30h,10h,30h,10h,30h,10h,30h,10h,30h
-        db 0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h
-        db 00h,30h,00h,30h,00h,30h,00h,30h,10h,30h,10h,30h,10h,30h,10h,30h
-        db 0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h
-        db 00h,30h,00h,30h,00h,30h,00h,30h,10h,30h,10h,30h,10h,30h,10h,30h
-        db 0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h
-        db 40h,70h,40h,70h,40h,70h,40h,70h,50h,70h,50h,70h,50h,70h,50h,70h
-        db 0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h
-        db 40h,70h,40h,70h,40h,70h,40h,70h,50h,70h,50h,70h,50h,70h,50h,70h
-        db 0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h
-        db 40h,70h,40h,70h,40h,70h,40h,70h,50h,70h,50h,70h,50h,70h,50h,70h
-        db 0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h
-        db 40h,70h,40h,70h,40h,70h,40h,70h,50h,70h,50h,70h,50h,70h,50h,70h
-        db 0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0C0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h,0D0h,0F0h
-blue_lo:
-        db 00h,03h,00h,03h,00h,03h,00h,03h,01h,03h,01h,03h,01h,03h,01h,03h
-        db 0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh
-        db 00h,03h,00h,03h,00h,03h,00h,03h,01h,03h,01h,03h,01h,03h,01h,03h
-        db 0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh
-        db 00h,03h,00h,03h,00h,03h,00h,03h,01h,03h,01h,03h,01h,03h,01h,03h
-        db 0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh
-        db 00h,03h,00h,03h,00h,03h,00h,03h,01h,03h,01h,03h,01h,03h,01h,03h
-        db 0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh
-        db 04h,07h,04h,07h,04h,07h,04h,07h,05h,07h,05h,07h,05h,07h,05h,07h
-        db 0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh
-        db 04h,07h,04h,07h,04h,07h,04h,07h,05h,07h,05h,07h,05h,07h,05h,07h
-        db 0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh
-        db 04h,07h,04h,07h,04h,07h,04h,07h,05h,07h,05h,07h,05h,07h,05h,07h
-        db 0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh
-        db 04h,07h,04h,07h,04h,07h,04h,07h,05h,07h,05h,07h,05h,07h,05h,07h
-        db 0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Ch,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh,0Dh,0Fh
-red_hi:
-        db 00h,00h,00h,00h,30h,30h,30h,30h,10h,10h,10h,10h,30h,30h,30h,30h
-        db 00h,00h,00h,00h,30h,30h,30h,30h,10h,10h,10h,10h,30h,30h,30h,30h
-        db 00h,00h,00h,00h,30h,30h,30h,30h,10h,10h,10h,10h,30h,30h,30h,30h
-        db 00h,00h,00h,00h,30h,30h,30h,30h,10h,10h,10h,10h,30h,30h,30h,30h
-        db 0C0h,0C0h,0C0h,0C0h,0F0h,0F0h,0F0h,0F0h,0D0h,0D0h,0D0h,0D0h,0F0h,0F0h,0F0h,0F0h
-        db 0C0h,0C0h,0C0h,0C0h,0F0h,0F0h,0F0h,0F0h,0D0h,0D0h,0D0h,0D0h,0F0h,0F0h,0F0h,0F0h
-        db 0C0h,0C0h,0C0h,0C0h,0F0h,0F0h,0F0h,0F0h,0D0h,0D0h,0D0h,0D0h,0F0h,0F0h,0F0h,0F0h
-        db 0C0h,0C0h,0C0h,0C0h,0F0h,0F0h,0F0h,0F0h,0D0h,0D0h,0D0h,0D0h,0F0h,0F0h,0F0h,0F0h
-        db 40h,40h,40h,40h,70h,70h,70h,70h,50h,50h,50h,50h,70h,70h,70h,70h
-        db 40h,40h,40h,40h,70h,70h,70h,70h,50h,50h,50h,50h,70h,70h,70h,70h
-        db 40h,40h,40h,40h,70h,70h,70h,70h,50h,50h,50h,50h,70h,70h,70h,70h
-        db 40h,40h,40h,40h,70h,70h,70h,70h,50h,50h,50h,50h,70h,70h,70h,70h
-        db 0C0h,0C0h,0C0h,0C0h,0F0h,0F0h,0F0h,0F0h,0D0h,0D0h,0D0h,0D0h,0F0h,0F0h,0F0h,0F0h
-        db 0C0h,0C0h,0C0h,0C0h,0F0h,0F0h,0F0h,0F0h,0D0h,0D0h,0D0h,0D0h,0F0h,0F0h,0F0h,0F0h
-        db 0C0h,0C0h,0C0h,0C0h,0F0h,0F0h,0F0h,0F0h,0D0h,0D0h,0D0h,0D0h,0F0h,0F0h,0F0h,0F0h
-        db 0C0h,0C0h,0C0h,0C0h,0F0h,0F0h,0F0h,0F0h,0D0h,0D0h,0D0h,0D0h,0F0h,0F0h,0F0h,0F0h
-red_lo:
-        db 00h,00h,00h,00h,03h,03h,03h,03h,01h,01h,01h,01h,03h,03h,03h,03h
-        db 00h,00h,00h,00h,03h,03h,03h,03h,01h,01h,01h,01h,03h,03h,03h,03h
-        db 00h,00h,00h,00h,03h,03h,03h,03h,01h,01h,01h,01h,03h,03h,03h,03h
-        db 00h,00h,00h,00h,03h,03h,03h,03h,01h,01h,01h,01h,03h,03h,03h,03h
-        db 0Ch,0Ch,0Ch,0Ch,0Fh,0Fh,0Fh,0Fh,0Dh,0Dh,0Dh,0Dh,0Fh,0Fh,0Fh,0Fh
-        db 0Ch,0Ch,0Ch,0Ch,0Fh,0Fh,0Fh,0Fh,0Dh,0Dh,0Dh,0Dh,0Fh,0Fh,0Fh,0Fh
-        db 0Ch,0Ch,0Ch,0Ch,0Fh,0Fh,0Fh,0Fh,0Dh,0Dh,0Dh,0Dh,0Fh,0Fh,0Fh,0Fh
-        db 0Ch,0Ch,0Ch,0Ch,0Fh,0Fh,0Fh,0Fh,0Dh,0Dh,0Dh,0Dh,0Fh,0Fh,0Fh,0Fh
-        db 04h,04h,04h,04h,07h,07h,07h,07h,05h,05h,05h,05h,07h,07h,07h,07h
-        db 04h,04h,04h,04h,07h,07h,07h,07h,05h,05h,05h,05h,07h,07h,07h,07h
-        db 04h,04h,04h,04h,07h,07h,07h,07h,05h,05h,05h,05h,07h,07h,07h,07h
-        db 04h,04h,04h,04h,07h,07h,07h,07h,05h,05h,05h,05h,07h,07h,07h,07h
-        db 0Ch,0Ch,0Ch,0Ch,0Fh,0Fh,0Fh,0Fh,0Dh,0Dh,0Dh,0Dh,0Fh,0Fh,0Fh,0Fh
-        db 0Ch,0Ch,0Ch,0Ch,0Fh,0Fh,0Fh,0Fh,0Dh,0Dh,0Dh,0Dh,0Fh,0Fh,0Fh,0Fh
-        db 0Ch,0Ch,0Ch,0Ch,0Fh,0Fh,0Fh,0Fh,0Dh,0Dh,0Dh,0Dh,0Fh,0Fh,0Fh,0Fh
-        db 0Ch,0Ch,0Ch,0Ch,0Fh,0Fh,0Fh,0Fh,0Dh,0Dh,0Dh,0Dh,0Fh,0Fh,0Fh,0Fh
-green_hi:
-        db 00h,00h,30h,30h,00h,00h,30h,30h,10h,10h,30h,30h,10h,10h,30h,30h
-        db 00h,00h,30h,30h,00h,00h,30h,30h,10h,10h,30h,30h,10h,10h,30h,30h
-        db 0C0h,0C0h,0F0h,0F0h,0C0h,0C0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h
-        db 0C0h,0C0h,0F0h,0F0h,0C0h,0C0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h
-        db 00h,00h,30h,30h,00h,00h,30h,30h,10h,10h,30h,30h,10h,10h,30h,30h
-        db 00h,00h,30h,30h,00h,00h,30h,30h,10h,10h,30h,30h,10h,10h,30h,30h
-        db 0C0h,0C0h,0F0h,0F0h,0C0h,0C0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h
-        db 0C0h,0C0h,0F0h,0F0h,0C0h,0C0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h
-        db 40h,40h,70h,70h,40h,40h,70h,70h,50h,50h,70h,70h,50h,50h,70h,70h
-        db 40h,40h,70h,70h,40h,40h,70h,70h,50h,50h,70h,70h,50h,50h,70h,70h
-        db 0C0h,0C0h,0F0h,0F0h,0C0h,0C0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h
-        db 0C0h,0C0h,0F0h,0F0h,0C0h,0C0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h
-        db 40h,40h,70h,70h,40h,40h,70h,70h,50h,50h,70h,70h,50h,50h,70h,70h
-        db 40h,40h,70h,70h,40h,40h,70h,70h,50h,50h,70h,70h,50h,50h,70h,70h
-        db 0C0h,0C0h,0F0h,0F0h,0C0h,0C0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h
-        db 0C0h,0C0h,0F0h,0F0h,0C0h,0C0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h,0D0h,0D0h,0F0h,0F0h
-green_lo:
-        db 00h,00h,03h,03h,00h,00h,03h,03h,01h,01h,03h,03h,01h,01h,03h,03h
-        db 00h,00h,03h,03h,00h,00h,03h,03h,01h,01h,03h,03h,01h,01h,03h,03h
-        db 0Ch,0Ch,0Fh,0Fh,0Ch,0Ch,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh
-        db 0Ch,0Ch,0Fh,0Fh,0Ch,0Ch,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh
-        db 00h,00h,03h,03h,00h,00h,03h,03h,01h,01h,03h,03h,01h,01h,03h,03h
-        db 00h,00h,03h,03h,00h,00h,03h,03h,01h,01h,03h,03h,01h,01h,03h,03h
-        db 0Ch,0Ch,0Fh,0Fh,0Ch,0Ch,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh
-        db 0Ch,0Ch,0Fh,0Fh,0Ch,0Ch,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh
-        db 04h,04h,07h,07h,04h,04h,07h,07h,05h,05h,07h,07h,05h,05h,07h,07h
-        db 04h,04h,07h,07h,04h,04h,07h,07h,05h,05h,07h,07h,05h,05h,07h,07h
-        db 0Ch,0Ch,0Fh,0Fh,0Ch,0Ch,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh
-        db 0Ch,0Ch,0Fh,0Fh,0Ch,0Ch,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh
-        db 04h,04h,07h,07h,04h,04h,07h,07h,05h,05h,07h,07h,05h,05h,07h,07h
-        db 04h,04h,07h,07h,04h,04h,07h,07h,05h,05h,07h,07h,05h,05h,07h,07h
-        db 0Ch,0Ch,0Fh,0Fh,0Ch,0Ch,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh
-        db 0Ch,0Ch,0Fh,0Fh,0Ch,0Ch,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh,0Dh,0Dh,0Fh,0Fh
+; ============================================================================
+; COLOR MIX - edit these 16 lines to change how each Sierra color looks
+; ============================================================================
+; Each SCI pixel is two QX dots wide. Even and odd screen lines have their own
+; pair, so a color is a mix of four dots:
+;
+;           even line: left,right    odd line: left,right
+;
+; The digits are QX colors: 0 black  1 blue     2 green   3 cyan
+;                           4 red    5 magenta  6 yellow  7 white
+; The lookup tables are made from this list when the driver is assembled.
+
+%macro MIX 5                    ; SCI color, even left, even right, odd left, odd right
+%assign mix_0_%1 (%2*8)+%3
+%assign mix_1_%1 (%4*8)+%5
+%endmacro
+
+        MIX  0,  0,0, 0,0       ; black
+        MIX  1,  1,0, 0,1       ; blue
+        MIX  2,  2,0, 0,2       ; green
+        MIX  3,  3,0, 0,3       ; cyan
+        MIX  4,  4,0, 0,4       ; red
+        MIX  5,  5,0, 0,5       ; magenta
+        MIX  6,  6,0, 0,4       ; brown
+        MIX  7,  7,0, 0,7       ; light gray
+        MIX  8,  7,0, 0,0       ; dark gray
+        MIX  9,  1,1, 1,1       ; light blue
+        MIX 10,  2,2, 2,2       ; light green
+        MIX 11,  3,3, 3,3       ; light cyan
+        MIX 12,  4,4, 4,4       ; light red
+        MIX 13,  5,5, 5,5       ; light magenta
+        MIX 14,  6,6, 6,6       ; yellow
+        MIX 15,  7,7, 7,7       ; white
+
+; One 256-byte table: %1 = line (0 even, 1 odd), %2 = plane bit number
+; (0 blue, 1 green, 2 red), %3 = shift (4 = bits 7..4, 0 = bits 3..0).
+%macro PLANE_TABLE 3
+%assign hi_px 0
+%rep 16
+%assign lo_px 0
+%assign hp mix_%1_%[hi_px]
+%assign hb ((((hp >> (3+%2)) & 1) << 1) | ((hp >> %2) & 1)) << 2
+%rep 16
+%assign lp mix_%1_%[lo_px]
+        db (hb | (((lp >> (3+%2)) & 1) << 1) | ((lp >> %2) & 1)) << %3
+%assign lo_px lo_px+1
+%endrep
+%assign hi_px hi_px+1
+%endrep
+%endmacro
+
+; Blue and red bytes side by side, so one word read fetches both.
+; %1 = line, %2 = shift
+%macro BLUE_RED_TABLE 2
+%assign hi_px 0
+%rep 16
+%assign lo_px 0
+%assign hp mix_%1_%[hi_px]
+%assign hb0 ((((hp >> 3) & 1) << 1) | (hp & 1)) << 2
+%assign hb2 ((((hp >> 5) & 1) << 1) | ((hp >> 2) & 1)) << 2
+%rep 16
+%assign lp mix_%1_%[lo_px]
+        db (hb0 | (((lp >> 3) & 1) << 1) | (lp & 1)) << %2
+        db (hb2 | (((lp >> 5) & 1) << 1) | ((lp >> 2) & 1)) << %2
+%assign lo_px lo_px+1
+%endrep
+%assign hi_px hi_px+1
+%endrep
+%endmacro
+
+; Each source byte holds two SCI pixels. *_hi fills destination bits 7..4 and
+; *_lo bits 3..0. The 0/1 in the names is the even/odd screen line.
+blue_red_hi0:   BLUE_RED_TABLE 0,4
+blue_red_lo0:   BLUE_RED_TABLE 0,0
+green_hi0:      PLANE_TABLE 0,1,4
+green_lo0:      PLANE_TABLE 0,1,0
+blue_red_hi1:   BLUE_RED_TABLE 1,4
+blue_red_lo1:   BLUE_RED_TABLE 1,0
+green_hi1:      PLANE_TABLE 1,1,4
+green_lo1:      PLANE_TABLE 1,1,0
 
 
 ; 2x2 ordered-dither lookup tables for monochrome mode.
@@ -327,6 +312,7 @@ dispatch:
         push    ds
         push    cs
         pop     ds
+        cld
         call    [cs:call_tab+bp]
         pop     ds
         pop     es
@@ -405,11 +391,12 @@ clear_screen_color:
         push    es
 
         cld
-        mov     bx,QX_BLUE_SEG
-        call    clear_plane
-        mov     bx,QX_RED_SEG
-        call    clear_plane
-        mov     bx,QX_GREEN_SEG
+        ; One zero byte in the combined window clears all three planes.
+        mov     ax,QX_BLUE_SEG
+        mov     es,ax
+        mov     byte [es:GAVDP_COMBINED],COMBINED_NORMAL
+        mov     byte [cs:combined_now],COMBINED_NORMAL
+        mov     bx,QX_GREEN_SEG+(QX_COMBINED_OFS/16)
         call    clear_plane
 
         pop     es
@@ -440,9 +427,9 @@ clear_screen_mono:
         xor     al,al                  ; AX = local_y * 0200h
         mov     di,ax
         xor     ax,ax
-        mov     cx,QX_VISIBLE_BPR/2
-        rep     stosw
-        ; rebuild pair base because STOSW advanced DI
+        mov     cx,QX_VISIBLE_BPR
+        rep     stosb
+        ; rebuild pair base because STOSB advanced DI
         mov     ax,bx
         shl     ax,1
         mov     ah,al
@@ -450,8 +437,8 @@ clear_screen_mono:
         mov     di,ax
         add     di,MONO_SECOND_ROW
         xor     ax,ax
-        mov     cx,QX_VISIBLE_BPR/2
-        rep     stosw
+        mov     cx,QX_VISIBLE_BPR
+        rep     stosb
         inc     bx
         cmp     bx,100
         jb      .row
@@ -475,12 +462,76 @@ clear_plane:
         mov     dx,QX_ROWS
         xor     ax,ax
 .row:
-        mov     cx,QX_VISIBLE_BPR/2
-        rep     stosw
+        mov     cx,QX_VISIBLE_BPR
+        rep     stosb
         add     di,QX_BPR-QX_VISIBLE_BPR
         dec     dx
         jnz     .row
         ret
+
+; Fill CX bytes at ES:DI with AL.
+%macro FILL 0
+%ifdef GENTLE_FILL
+%%again:
+        mov     [es:di],al
+        inc     di
+        loop    %%again
+%else
+        rep     stosb
+%endif
+%endmacro
+
+; Called by both update routines once the rectangle is known in QX bytes.
+; Removes the cursor if the bytes about to be written touch the bytes saved
+; under it. Comparing bytes, not pixels, keeps the saved background correct
+; when something changes right beside the cursor.
+cursor_hide_if_touched:
+        cmp     word [cs:cursor_counter],0
+        jle     .done
+        cmp     byte [cs:cursor_saved],0
+        je      .done
+        mov     ax,[cs:cursor_save_xbyte]
+        mov     bx,[cs:left_qx_byte]
+        mov     dx,ax
+        add     dx,[cs:cursor_save_width]
+        cmp     bx,dx
+        jae     .done
+        add     bx,[cs:width_qx_bytes]
+        cmp     bx,ax
+        jbe     .done
+        mov     ax,[cs:cursor_save_y]
+        cmp     [cs:rect_bottom],ax
+        jb      .done
+        add     ax,[cs:cursor_save_rows]
+        cmp     [cs:rect_top],ax
+        jae     .done
+        call    cursor_restore_background
+        mov     byte [cs:cursor_redraw_after_update],1
+.done:
+        ret
+
+; Find how far a repeat goes. In: AX = word, ES:SI = next source word,
+; CX = bytes left including the current one. Out: CX = bytes to fill,
+; SI moved past the repeat, [fill_left] = bytes left afterwards.
+; Uses AX.
+%macro MEASURE_RUN 0
+        push    di
+        mov     di,si
+        push    cx
+        dec     cx                  ; also sets ZF if nothing follows
+        repe    scasw
+        je      %%all
+        dec     di
+        dec     di
+        inc     cx
+%%all:
+        mov     si,di
+        mov     [cs:fill_left],cx
+        pop     ax
+        sub     ax,cx
+        mov     cx,ax
+        pop     di
+%endmacro
 
 ; ============================================================================
 ; UPDATE_RECT
@@ -520,36 +571,9 @@ update_rect_color:
         push    es
         cld
 
-        ; A visible software cursor must be removed before SCI redraws VRAM.
-        ; Otherwise the saved background becomes stale and hide/move can erase
-        ; menus or dialogs drawn beneath the cursor. The visibility counter is
-        ; intentionally left unchanged.
+        ; A visible software cursor must be removed before SCI redraws VRAM under
+        ; it. cursor_hide_if_touched below does that and sets this flag.
         mov     byte [cs:cursor_redraw_after_update],0
-        cmp     word [cs:cursor_counter],0
-        jle     .cursor_removed
-        cmp     byte [cs:cursor_saved],0
-        je      .cursor_removed
-
-        ; Remove/redraw the cursor only when this dirty rectangle intersects
-        ; the 16x16 cursor rectangle in SCI coordinates.
-        mov     ax,[cs:rect_right]
-        cmp     ax,[cs:cursor_x]
-        jb      .cursor_removed
-        mov     ax,[cs:cursor_x]
-        add     ax,15
-        cmp     [cs:rect_left],ax
-        ja      .cursor_removed
-        mov     ax,[cs:rect_bottom]
-        cmp     ax,[cs:cursor_y]
-        jb      .cursor_removed
-        mov     ax,[cs:cursor_y]
-        add     ax,15
-        cmp     [cs:rect_top],ax
-        ja      .cursor_removed
-
-        call    cursor_restore_background
-        mov     byte [cs:cursor_redraw_after_update],1
-.cursor_removed:
 
         ; left_qx_byte = floor(left / 4)
         mov     ax,[cs:rect_left]
@@ -567,14 +591,19 @@ update_rect_color:
         sub     dx,ax
         mov     [cs:width_qx_bytes],dx
         or      dx,dx
-        jz      .done
+        jnz     .has_width
+        jmp     .done
+.has_width:
 
         ; rows_left = bottom - top + 1
         mov     cx,[cs:rect_bottom]
         sub     cx,[cs:rect_top]
         inc     cx
-        jz      .done
+        jnz     .has_rows
+        jmp     .done
+.has_rows:
         mov     [cs:rows_left],cx
+        call    cursor_hide_if_touched
 
         ; Source offset = top * 160 + (left_qx_byte * 2).
         ; Avoid slow 8088 MUL: 160 = 128 + 32.
@@ -606,81 +635,90 @@ update_rect_color:
         add     ax,[cs:left_qx_byte]
         mov     [cs:dst_row_offset],ax
 
-        ; DS becomes the SCI framebuffer segment.
+        ; ES = SCI framebuffer, DS = blue/red planes. Tables are read through CS.
         mov     ax,[cs:fb_segment]
+        mov     es,ax
+        mov     ax,QX_BLUE_SEG
         mov     ds,ax
 
 .y_loop:
         mov     si,[cs:src_row_offset]
-        mov     cx,[cs:width_qx_bytes]
-        xor     bp,bp              ; buffer index within blue/red/green rows
+        mov     di,[cs:dst_row_offset]
+        mov     cx,[cs:width_qx_bytes]  ; 1..80, so CH = 0
+        xor     bx,bx
+        mov     bp,[es:si]
+        not     bp                      ; no previous pixels in this row
 
-.x_loop:
-        ; Two SCI bytes contain four pixels. Tables directly create the upper
-        ; and lower halves of the QX byte for all three planes, including the
-        ; pseudo-intensity white-pixel pattern.
-        lodsw
-        mov     di,ax              ; preserve both packed source bytes
+        ; High byte of the destination offset is the screen line. Even and odd
+        ; lines use different tables.
+        test    word [cs:dst_row_offset],0100h
+        jz      .x_even
+        jmp     .x_odd
 
-        xor     bh,bh
+; Two SCI bytes contain four pixels = one byte in each plane.
+; DL = blue, DH = red, CH = green, CL = bytes left, BP = last source word,
+; BX = 0 between pixels. %1 = 0 even line, 1 odd line.
+%macro CONVERT_ROW 1
+%%next:
+        es lodsw
+        cmp     ax,bp
+        je      %%same
+        mov     bp,ax
         mov     bl,al
-        mov     dl,[cs:blue_hi+bx]
-        mov     dh,[cs:red_hi+bx]
-        mov     al,[cs:green_hi+bx]
-
-        mov     bx,di
-        mov     bl,bh              ; index = second source byte
+        mov     ch,[cs:green_hi%1+bx]
+        shl     bx,1
+        mov     dx,[cs:blue_red_hi%1+bx]
         xor     bh,bh
-        or      dl,[cs:blue_lo+bx]
-        or      dh,[cs:red_lo+bx]
-        or      al,[cs:green_lo+bx]
-
-        mov     [cs:blue_row+bp],dl
-        mov     [cs:red_row+bp],dh
-        mov     [cs:green_row+bp],al
-
-        inc     bp
-        dec     cx
-        jz      .x_done
-        jmp     .x_loop
-.x_done:
-
-        ; Copy buffered row to the three QX planes.
-        ; DS currently points to the SCI framebuffer; temporarily switch DS to
-        ; CS so REP MOVSB reads from the row buffers.
-        push    ds
-        push    cs
-        pop     ds
-
-        mov     di,[cs:dst_row_offset]
-        mov     si,blue_row
-        mov     ax,QX_BLUE_SEG
-        mov     es,ax
-        mov     cx,[cs:width_qx_bytes]
-        rep     movsb
-
-        mov     di,[cs:dst_row_offset]
-        mov     si,red_row
-        mov     ax,QX_RED_SEG
-        mov     es,ax
-        mov     cx,[cs:width_qx_bytes]
-        rep     movsb
-
-        mov     di,[cs:dst_row_offset]
-        mov     si,green_row
+        mov     bl,ah
+        or      ch,[cs:green_lo%1+bx]
+        shl     bx,1
+        or      dx,[cs:blue_red_lo%1+bx]
+        xor     bx,bx
+%%store:
+        mov     [di],dl
+        mov     [di+(QX_RED_SEG-QX_BLUE_SEG)*16],dh
         mov     ax,QX_GREEN_SEG
-        mov     es,ax
-        mov     cx,[cs:width_qx_bytes]
-        rep     movsb
+        mov     ds,ax
+        mov     [di],ch
+        mov     ax,QX_BLUE_SEG
+        mov     ds,ax
+        inc     di
+        dec     cl
+        jnz     %%next
+        jmp     .x_done
+%%same:
+        ; Same four pixels again. If they also match a few words further on,
+        ; fill the whole repeat at once.
+        cmp     cl,RUN_LOOKAHEAD+1
+        jbe     %%store
+        cmp     ax,[es:si+(RUN_LOOKAHEAD-1)*2]
+        jne     %%store
+        call    color_run
+        jcxz    .x_done
+        jmp     %%next
+%endmacro
 
-        pop     ds
+.x_odd:
+        CONVERT_ROW 1
+.x_even:
+        CONVERT_ROW 0
+.x_done:
 
         add     word [cs:src_row_offset],SRC_BPR
         add     word [cs:dst_row_offset],QX_BPR ; next row: +0100h
         dec     word [cs:rows_left]
-        jnz     .y_loop
+        jz      .done
+        jmp     .y_loop
 
 .done:
+        ; Leave the combined window the way the BIOS set it.
+        cmp     byte [cs:combined_now],COMBINED_NORMAL
+        je      .combined_ok
+        mov     ax,QX_BLUE_SEG
+        mov     ds,ax
+        mov     byte [GAVDP_COMBINED],COMBINED_NORMAL
+        mov     byte [cs:combined_now],COMBINED_NORMAL
+.combined_ok:
         ; If update_rect removed a visible cursor, capture the newly rendered
         ; background and draw the cursor again without changing nesting state.
         cmp     byte [cs:cursor_redraw_after_update],0
@@ -698,6 +736,77 @@ update_rect_color:
         pop     cx
         pop     bx
         pop     ax
+        ret
+
+; Fill a repeat in the color planes. Registers as in CONVERT_ROW, AX = BP = the
+; repeated word, SI just past its second copy. Returns CX = 0 at the row end.
+color_run:
+        mov     bl,ch                   ; BL = green while CX counts
+        xor     ch,ch
+        MEASURE_RUN
+        mov     ax,QX_GREEN_SEG
+        mov     es,ax
+
+        ; One color on black? Then every plane is either 0 or the same pattern.
+        mov     al,dl
+        or      al,dh
+        or      al,bl
+        jz      .fill                   ; all black: any color register will do
+        xor     ah,ah
+        or      dl,dl
+        jz      .blue_ok
+        cmp     dl,al
+        jne     .three_planes
+        or      ah,1
+.blue_ok:
+        or      bl,bl
+        jz      .green_ok
+        cmp     bl,al
+        jne     .three_planes
+        or      ah,2
+.green_ok:
+        or      dh,dh
+        jz      .red_ok
+        cmp     dh,al
+        jne     .three_planes
+        or      ah,4
+.red_ok:
+        cmp     ah,[cs:combined_now]
+        je      .fill
+        mov     [cs:combined_now],ah
+        mov     [GAVDP_COMBINED],ah
+.fill:
+        add     di,QX_COMBINED_OFS
+        FILL
+        sub     di,QX_COMBINED_OFS
+        jmp     .filled
+
+.three_planes:
+        push    di
+        push    cx
+        mov     al,bl
+        FILL                            ; green
+        pop     cx
+        pop     di
+        push    ds
+        pop     es
+        push    di
+        push    cx
+        add     di,(QX_RED_SEG-QX_BLUE_SEG)*16
+        mov     al,dh
+        FILL                            ; red
+        pop     cx
+        pop     di
+        mov     al,dl
+        FILL                            ; blue
+.filled:
+        mov     ax,[cs:fb_segment]
+        mov     es,ax
+        mov     cx,[cs:fill_left]
+        jcxz    .done
+        mov     ch,bl
+        xor     bx,bx
+.done:
         ret
 
 ; ============================================================================
@@ -724,28 +833,6 @@ update_rect_mono:
         cld
 
         mov     byte [cs:cursor_redraw_after_update],0
-        cmp     word [cs:cursor_counter],0
-        jle     .cursor_removed
-        cmp     byte [cs:cursor_saved],0
-        je      .cursor_removed
-        mov     ax,[cs:rect_right]
-        cmp     ax,[cs:cursor_x]
-        jb      .cursor_removed
-        mov     ax,[cs:cursor_x]
-        add     ax,15
-        cmp     [cs:rect_left],ax
-        ja      .cursor_removed
-        mov     ax,[cs:rect_bottom]
-        cmp     ax,[cs:cursor_y]
-        jb      .cursor_removed
-        mov     ax,[cs:cursor_y]
-        add     ax,15
-        cmp     [cs:rect_top],ax
-        ja      .cursor_removed
-        call    cursor_restore_background
-        mov     byte [cs:cursor_redraw_after_update],1
-.cursor_removed:
-
         mov     ax,[cs:rect_left]
         shr     ax,1
         shr     ax,1
@@ -757,13 +844,18 @@ update_rect_mono:
         sub     dx,ax
         mov     [cs:width_qx_bytes],dx
         or      dx,dx
-        jz      .done
+        jnz     .has_width
+        jmp     .done
+.has_width:
 
         mov     cx,[cs:rect_bottom]
         sub     cx,[cs:rect_top]
         inc     cx
-        jz      .done
+        jnz     .has_rows
+        jmp     .done
+.has_rows:
         mov     [cs:rows_left],cx
+        call    cursor_hide_if_touched
 
         ; source = top*160 + left_byte*2
         mov     ax,[cs:rect_top]
@@ -786,56 +878,69 @@ update_rect_mono:
         add     ax,bx
         mov     [cs:src_row_offset],ax
 
-        mov     ax,[cs:fb_segment]
-        mov     ds,ax
 .y_loop:
-        mov     si,[cs:src_row_offset]
-        mov     cx,[cs:width_qx_bytes]
-        xor     bp,bp
-.x_loop:
-        lodsw
-        mov     di,ax
-        xor     bh,bh
-        mov     bl,al
-        mov     dl,[cs:mono_top_hi+bx]
-        mov     dh,[cs:mono_bottom_hi+bx]
-        mov     bx,di
-        mov     bl,bh
-        xor     bh,bh
-        or      dl,[cs:mono_top_lo+bx]
-        or      dh,[cs:mono_bottom_lo+bx]
-        mov     [cs:mono_top_row+bp],dl
-        mov     [cs:mono_bottom_row+bp],dh
-        inc     bp
-        loop    .x_loop
-
-        push    ds
-        push    cs
-        pop     ds
-
         ; Exact geometry used by the working 640x400 binary:
-        ; SCI Y 0..99   -> ES=8000h, local_y=Y
-        ; SCI Y 100..199-> ES=9000h, local_y=Y-100
+        ; SCI Y 0..99   -> segment 8000h, local_y=Y
+        ; SCI Y 100..199-> segment 9000h, local_y=Y-100
         ; pair base = local_y*0200h + Xbyte
         mov     ax,[cs:rect_top]
         mov     bx,[cs:left_qx_byte]
-        call    mono_pair_address
-
+        call    mono_pair_address       ; ES:DI
+        push    es
+        pop     ds                      ; DS:DI = VRAM
+        mov     ax,[cs:fb_segment]
+        mov     es,ax                   ; ES:SI = SCI framebuffer
+        mov     si,[cs:src_row_offset]
+        mov     cx,[cs:width_qx_bytes]
+        xor     bh,bh
+        mov     bp,[es:si]
+        not     bp                      ; no previous pixels in this row
+.x_loop:
+        es lodsw
+        cmp     ax,bp
+        je      .same
+        mov     bp,ax
+        mov     bl,al
+        mov     dl,[cs:mono_top_hi+bx]
+        mov     dh,[cs:mono_bottom_hi+bx]
+        mov     bl,ah
+        or      dl,[cs:mono_top_lo+bx]
+        or      dh,[cs:mono_bottom_lo+bx]
+.store:
+        mov     [di],dl
+        mov     [di+MONO_SECOND_ROW],dh
+        inc     di
+        loop    .x_loop
+        jmp     .x_done
+.same:
+        cmp     cx,RUN_LOOKAHEAD+1
+        jbe     .store
+        cmp     ax,[es:si+(RUN_LOOKAHEAD-1)*2]
+        jne     .store
+        MEASURE_RUN
+        push    ds
+        pop     es
         push    di
-        mov     si,mono_top_row
-        mov     cx,[cs:width_qx_bytes]
-        rep     movsb
-        pop     di
+        push    cx
         add     di,MONO_SECOND_ROW
-        mov     si,mono_bottom_row
-        mov     cx,[cs:width_qx_bytes]
-        rep     movsb
-        pop     ds
+        mov     al,dh
+        FILL
+        pop     cx
+        pop     di
+        mov     al,dl
+        FILL
+        mov     ax,[cs:fb_segment]
+        mov     es,ax
+        mov     cx,[cs:fill_left]
+        jcxz    .x_done
+        jmp     .x_loop
+.x_done:
 
         add     word [cs:src_row_offset],SRC_BPR
         inc     word [cs:rect_top]
         dec     word [cs:rows_left]
-        jnz     .y_loop
+        jz      .done
+        jmp     .y_loop
 .done:
         cmp     byte [cs:cursor_redraw_after_update],0
         je      .no_cursor_redraw
@@ -1051,20 +1156,24 @@ cursor_copy_from_plane:
         push    cx
         push    dx
         push    di
-        mov     es,ax
+        push    ds
+        push    es
+        push    cs
+        pop     es
+        mov     ds,ax
+        xchg    si,di                   ; DS:SI = plane, ES:DI = buffer
         mov     dx,[cs:cursor_save_rows]
+        mov     bx,[cs:cursor_save_width]
 .row:
-        mov     cx,[cs:cursor_save_width]
-.byte:
-        mov     al,[es:di]
-        mov     [cs:si],al
-        inc     si
-        inc     di
-        loop    .byte
-        sub     di,[cs:cursor_save_width]
-        add     di,QX_BPR
+        mov     cx,bx
+        rep     movsb
+        sub     si,bx
+        add     si,QX_BPR
         dec     dx
         jnz     .row
+        mov     si,di
+        pop     es
+        pop     ds
         pop     di
         pop     dx
         pop     cx
@@ -1122,20 +1231,22 @@ cursor_copy_to_plane:
         push    cx
         push    dx
         push    di
+        push    bx
+        push    ds
+        push    cs
+        pop     ds
         mov     es,ax
-        mov     dx,[cs:cursor_save_rows]
+        mov     dx,[cursor_save_rows]
+        mov     bx,[cursor_save_width]
 .row:
-        mov     cx,[cs:cursor_save_width]
-.byte:
-        mov     al,[cs:si]
-        mov     [es:di],al
-        inc     si
-        inc     di
-        loop    .byte
-        sub     di,[cs:cursor_save_width]
+        mov     cx,bx
+        rep     movsb
+        sub     di,bx
         add     di,QX_BPR
         dec     dx
         jnz     .row
+        pop     ds
+        pop     bx
         pop     di
         pop     dx
         pop     cx
@@ -1148,9 +1259,13 @@ cursor_draw:
         je      cursor_draw_mono
         jmp     cursor_draw_color
 
+; Each plane byte is (saved background AND mask) XOR mask, so VRAM is written
+; once per byte and never read.
 cursor_draw_color:
         cmp     byte [cs:cursor_saved],0
-        je      .done
+        jne     .visible
+        ret
+.visible:
         push    ax
         push    bx
         push    cx
@@ -1163,67 +1278,57 @@ cursor_draw_color:
         push    cs
         pop     ds
 
-        xor     bp,bp                  ; cursor row 0..15
-.row_loop:
-        cmp     bp,[cursor_save_rows]
-        jae     .draw_done
-
-        mov     si,bp
-        shl     si,1
-        mov     bx,[cursor_shape+4+si]   ; AND word
-        mov     dx,[cursor_shape+36+si]  ; XOR word
-        xor     si,si                    ; cursor column 0..15
-
-.col_loop:
-        cmp     si,16
-        jae     .next_row
-        mov     ax,[cursor_x]
-        add     ax,si
-        cmp     ax,320
-        jae     .shift_masks
-
-        ; DI = (cursor_y+row)*100h + (X/4)
-        mov     cx,ax
-        shr     cx,1
-        shr     cx,1
-        mov     ax,[cursor_y]
-        add     ax,bp
+        mov     ax,[cursor_save_y]
         mov     ah,al
         xor     al,al
-        add     ax,cx
-        mov     di,ax
-
-        ; AL = doubled-pixel bit mask C0,30,0C,03.
-        mov     ax,[cursor_x]
-        add     ax,si
-        and     ax,3
-        mov     cx,ax
-        push    bx
-        mov     bx,cx
-        mov     al,[pair_masks+bx]
-        pop     bx
-
-        ; Standard SCI cursor operation per plane:
-        ; screen = (screen AND ANDmask) XOR XORmask.
-        test    bx,8000h
-        jnz     .and_preserve
-        call    cursor_clear_pair
-.and_preserve:
-        test    dx,8000h
-        jz      .shift_masks
-        call    cursor_xor_pair
-
-.shift_masks:
-        shl     bx,1
-        shl     dx,1
+        add     ax,[cursor_save_xbyte]
+        mov     di,ax                   ; QX byte of the cursor's first row
+        xor     si,si                   ; offset in the saved background
+        xor     bp,bp                   ; cursor row
+.row:
+        call    cursor_row_masks
+        mov     ax,QX_BLUE_SEG
+        mov     es,ax
+        xor     bx,bx
+        mov     cx,[cursor_save_width]
+.blue_red:
+        mov     dx,[and_mask+bx]        ; DL = this mask byte
+        mov     dh,[xor_mask+bx]
+        mov     al,[cursor_bg_blue+si]
+        and     al,dl
+        xor     al,dh
+        mov     [es:di],al
+        mov     al,[cursor_bg_red+si]
+        and     al,dl
+        xor     al,dh
+        mov     [es:di+(QX_RED_SEG-QX_BLUE_SEG)*16],al
         inc     si
-        jmp     .col_loop
+        inc     di
+        inc     bx
+        loop    .blue_red
 
-.next_row:
+        mov     cx,bx                   ; same bytes again for green
+        sub     si,bx
+        sub     di,bx
+        mov     ax,QX_GREEN_SEG
+        mov     es,ax
+        xor     bx,bx
+.green:
+        mov     al,[cursor_bg_green+si]
+        and     al,[and_mask+bx]
+        xor     al,[xor_mask+bx]
+        mov     [es:di],al
+        inc     si
+        inc     di
+        inc     bx
+        loop    .green
+
+        sub     di,bx
+        add     di,QX_BPR
         inc     bp
-        jmp     .row_loop
+        cmp     bp,[cursor_save_rows]
+        jb      .row
 
-.draw_done:
         pop     es
         pop     ds
         pop     bp
@@ -1233,48 +1338,73 @@ cursor_draw_color:
         pop     cx
         pop     bx
         pop     ax
-.done:
         ret
 
-; AL = pair mask, DI = QX byte offset. Clear pair in every plane.
-cursor_clear_pair:
-        push    ax
-        push    bx
-        push    es
-        mov     bl,al
-        not     bl
-        mov     ax,QX_BLUE_SEG
-        mov     es,ax
-        and     [es:di],bl
-        mov     ax,QX_RED_SEG
-        mov     es,ax
-        and     [es:di],bl
-        mov     ax,QX_GREEN_SEG
-        mov     es,ax
-        and     [es:di],bl
-        pop     es
-        pop     bx
-        pop     ax
+; Build and_mask and xor_mask (five bytes each) for cursor row BP: the 16
+; pixels moved right by X mod 4, each pixel two dots wide. Pixels outside the
+; cursor get AND 1, XOR 0, which leaves the background alone.
+; DS = CS. Uses AX, BX, CX, DX.
+cursor_row_masks:
+        push    si
+        push    di
+        mov     si,bp
+        shl     si,1
+        mov     cx,[cursor_x]
+        and     cx,3
+        push    cx
+        mov     dx,[cursor_shape+4+si]
+        mov     al,0FFh
+        jcxz    .and_ready
+.and_shift:
+        stc
+        rcr     dx,1
+        rcr     al,1
+        loop    .and_shift
+.and_ready:
+        mov     di,and_mask
+        call    .expand
+        pop     cx
+        mov     dx,[cursor_shape+36+si]
+        xor     al,al
+        jcxz    .xor_ready
+.xor_shift:
+        shr     dx,1
+        rcr     al,1
+        loop    .xor_shift
+.xor_ready:
+        mov     di,xor_mask
+        call    .expand
+        pop     di
+        pop     si
         ret
 
-; AL = pair mask, DI = QX byte offset. XOR pair in every plane.
-cursor_xor_pair:
-        push    ax
-        push    bx
-        push    es
+; DX and the top half of AL hold 20 pixels; write them as five bytes at DI.
+.expand:
+        mov     ah,al
+        mov     cl,4
+        mov     al,dh
+        call    .two
+        mov     al,dl
+        call    .two
+        mov     al,ah
+        xor     bh,bh
         mov     bl,al
-        mov     ax,QX_BLUE_SEG
-        mov     es,ax
-        xor     [es:di],bl
-        mov     ax,QX_RED_SEG
-        mov     es,ax
-        xor     [es:di],bl
-        mov     ax,QX_GREEN_SEG
-        mov     es,ax
-        xor     [es:di],bl
-        pop     es
-        pop     bx
-        pop     ax
+        shr     bl,cl
+        mov     al,[double_dots+bx]
+        mov     [di],al
+        ret
+.two:
+        xor     bh,bh
+        mov     bl,al
+        shr     bl,cl
+        mov     ch,[double_dots+bx]
+        mov     [di],ch
+        mov     bl,al
+        and     bl,15
+        mov     al,[double_dots+bx]
+        mov     [di+1],al
+        inc     di
+        inc     di
         ret
 
 ; ============================================================================
@@ -1330,21 +1460,11 @@ cursor_save_background_mono:
         call    mono_pair_address
         push    di
         mov     cx,[cs:cursor_save_width]
-.topbyte:
-        mov     al,[es:di]
-        mov     [cs:si],al
-        inc     si
-        inc     di
-        loop    .topbyte
+        call    .copy
         pop     di
         add     di,MONO_SECOND_ROW
         mov     cx,[cs:cursor_save_width]
-.botbyte:
-        mov     al,[es:di]
-        mov     [cs:si],al
-        inc     si
-        inc     di
-        loop    .botbyte
+        call    .copy
         inc     bp
         cmp     bp,[cs:cursor_save_rows]
         jb      .row
@@ -1363,6 +1483,21 @@ cursor_save_background_mono:
         pop     ax
         ret
 
+; CX bytes from ES:DI (VRAM) to CS:SI (buffer); SI and DI move on.
+.copy:
+        push    ds
+        push    es
+        push    es
+        pop     ds
+        push    cs
+        pop     es
+        xchg    si,di
+        rep     movsb
+        xchg    si,di
+        pop     es
+        pop     ds
+        ret
+
 cursor_restore_background_mono:
         cmp     byte [cs:cursor_saved],0
         je      .done
@@ -1374,6 +1509,9 @@ cursor_restore_background_mono:
         push    di
         push    bp
         push    es
+        push    ds
+        push    cs
+        pop     ds
         mov     si,cursor_bg_mono
         xor     bp,bp
 .row:
@@ -1383,25 +1521,16 @@ cursor_restore_background_mono:
         call    mono_pair_address
         push    di
         mov     cx,[cs:cursor_save_width]
-.topbyte:
-        mov     al,[cs:si]
-        mov     [es:di],al
-        inc     si
-        inc     di
-        loop    .topbyte
+        rep     movsb
         pop     di
         add     di,MONO_SECOND_ROW
         mov     cx,[cs:cursor_save_width]
-.botbyte:
-        mov     al,[cs:si]
-        mov     [es:di],al
-        inc     si
-        inc     di
-        loop    .botbyte
+        rep     movsb
         inc     bp
         cmp     bp,[cs:cursor_save_rows]
         jb      .row
         mov     byte [cs:cursor_saved],0
+        pop     ds
         pop     es
         pop     bp
         pop     di
@@ -1415,7 +1544,9 @@ cursor_restore_background_mono:
 
 cursor_draw_mono:
         cmp     byte [cs:cursor_saved],0
-        je      .done
+        jne     .visible
+        ret
+.visible:
         push    ax
         push    bx
         push    cx
@@ -1423,66 +1554,26 @@ cursor_draw_mono:
         push    si
         push    di
         push    bp
+        push    ds
         push    es
+        push    cs
+        pop     ds
+        mov     si,cursor_bg_mono
         xor     bp,bp
-.row_loop:
-        cmp     bp,[cs:cursor_save_rows]
-        jae     .draw_done
-        mov     si,bp
-        shl     si,1
-        mov     bx,[cs:cursor_shape+4+si]
-        mov     dx,[cs:cursor_shape+36+si]
-        push    bx
-        mov     ax,[cs:cursor_y]
+.row:
+        call    cursor_row_masks
+        mov     ax,[cursor_save_y]
         add     ax,bp
-        mov     bx,[cs:cursor_save_xbyte]
+        mov     bx,[cursor_save_xbyte]
         call    mono_pair_address
-        pop     bx
-        xor     si,si
-.col_loop:
-        cmp     si,16
-        jae     .next_row
-        mov     ax,[cs:cursor_x]
-        add     ax,si
-        cmp     ax,320
-        jae     .shift
-        mov     cx,ax
-        shr     cx,1
-        shr     cx,1
-        sub     cx,[cs:cursor_save_xbyte]
-        push    di
-        add     di,cx
-        mov     ax,[cs:cursor_x]
-        add     ax,si
-        and     ax,3
-        mov     cx,ax
-        push    bx
-        mov     bx,cx
-        mov     al,[cs:pair_masks+bx]
-        pop     bx
-        mov     cl,al
-        not     cl
-        test    bx,8000h
-        jnz     .preserve
-        and     [es:di],cl
-        and     [es:di+MONO_SECOND_ROW],cl
-.preserve:
-        test    dx,8000h
-        jz      .restore_di
-        xor     [es:di],al
-        xor     [es:di+MONO_SECOND_ROW],al
-.restore_di:
-        pop     di
-.shift:
-        shl     bx,1
-        shl     dx,1
-        inc     si
-        jmp     .col_loop
-.next_row:
+        call    .line
+        add     di,MONO_SECOND_ROW
+        call    .line
         inc     bp
-        jmp     .row_loop
-.draw_done:
+        cmp     bp,[cursor_save_rows]
+        jb      .row
         pop     es
+        pop     ds
         pop     bp
         pop     di
         pop     si
@@ -1490,7 +1581,19 @@ cursor_draw_mono:
         pop     cx
         pop     bx
         pop     ax
-.done:
+        ret
+.line:
+        xor     bx,bx
+        mov     cx,[cursor_save_width]
+.byte:
+        lodsb
+        and     al,[and_mask+bx]
+        xor     al,[xor_mask+bx]
+        mov     [es:di],al
+        inc     di
+        inc     bx
+        loop    .byte
+        sub     di,bx
         ret
 
 ; AX = SCI source Y (0..199), BX = QX X byte.
